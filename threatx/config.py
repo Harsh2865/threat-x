@@ -1,0 +1,216 @@
+"""Configuration -- the single source of truth for every tunable.
+
+No magic numbers anywhere else in the codebase. A judge asking "where does 0.85
+come from?" gets a file, not a grep.
+
+``extra="forbid"`` everywhere: an unknown or misspelled key is a hard error at
+startup, not a silently ignored setting.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from threatx.contracts.enums import CaptureMode, Fidelity
+
+DEFAULT_CONFIG_PATH = Path("config/threatx.yaml")
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SiteConfig(_Strict):
+    id: str = "site-01"
+    #: Required for off_hours features -- "off-hours" is meaningless without a
+    #: declared clock (research-file gap XII.6).
+    timezone: str = "Asia/Kolkata"
+    #: CIDR -> criticality in [0,1], feeds the severity function.
+    asset_criticality: dict[str, float] = Field(default_factory=dict)
+
+
+class CaptureConfig(_Strict):
+    mode: CaptureMode = CaptureMode.BIDIRECTIONAL
+    fidelity: Fidelity = Fidelity.FULL_PACKET
+    #: The production networks the enclave observes. The egress guard refuses
+    #: any outbound connection into these -- brief constraint (a).
+    networks: list[str] = Field(default_factory=lambda: ["10.0.0.0/8"])
+    vantage: str = "gw-peering-01"
+
+    @field_validator("networks")
+    @classmethod
+    def _validate_cidrs(cls, v: list[str]) -> list[str]:
+        for c in v:
+            ipaddress.ip_network(c, strict=False)  # raises on malformed
+        return v
+
+
+class IngestConfig(_Strict):
+    source: str = "pcap"  # "pcap" | "diode" | "nic" | "ipfix" | "sflow"
+    path: str | None = "data/demo.pcap"
+    speed: float = Field(default=1.0, gt=0)
+    loop: bool = False
+    ring_size: int = Field(default=65536, ge=256)
+    workers: int = Field(default=4, ge=1)
+    #: Per-packet payload hashing is off by default: hashing every body at line
+    #: rate is expensive and capture-level hashing already gives provenance.
+    hash_payloads: bool = False
+    max_packets: int | None = None
+
+
+class DiodeConfig(_Strict):
+    host: str = "127.0.0.1"
+    port: int = 9999
+    #: Simulated tap impairment, for demonstrating graceful degradation.
+    drop_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    reorder_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    recv_buffer_bytes: int = 8 * 1024 * 1024
+
+
+class FlowConfig(_Strict):
+    table_size: int = Field(default=1 << 20, ge=1024)
+    active_timeout_s: float = Field(default=5.0, gt=0)
+    idle_timeout_s: float = Field(default=15.0, gt=0)
+    #: Sequence of Packet Lengths and Times: first N packets of a flow.
+    splt_n: int = Field(default=20, ge=0)
+    #: How often (in capture time) the table sweeps for expired flows.
+    sweep_interval_s: float = Field(default=0.1, gt=0)
+    #: Emit a record when TCP closes cleanly rather than waiting for idle.
+    close_on_fin: bool = True
+
+
+class SketchConfig(_Strict):
+    cms: dict[str, int] = Field(default_factory=lambda: {"w": 2048, "d": 4})
+    hll: dict[str, int] = Field(default_factory=lambda: {"p": 12})
+    misra_gries: dict[str, int] = Field(default_factory=lambda: {"k": 256})
+    entropy_topk: int = 1024
+    windows_s: list[int] = Field(default_factory=lambda: [1, 10, 60, 600])
+    ewma_alpha: float = Field(default=0.05, gt=0, le=1)
+    #: Per-host baselines are meaningless before this; dependent alerts are
+    #: suppressed while warming (research-file gap XII.8).
+    warmup_s: int = 300
+
+
+class SeverityConfig(_Strict):
+    weights: dict[str, float] = Field(
+        default_factory=lambda: {"base": 0.45, "conf": 0.30, "impact": 0.15, "asset": 0.10}
+    )
+    killchain_bonus: float = 0.15
+    thresholds: dict[str, float] = Field(
+        default_factory=lambda: {"critical": 0.85, "high": 0.65, "medium": 0.45}
+    )
+    #: A degraded capture mode can never produce a CRITICAL.
+    critical_min_confidence: float = 0.70
+    critical_requires_not_degraded: bool = True
+
+
+class DetectConfig(_Strict):
+    enabled: list[str] = Field(
+        default_factory=lambda: [
+            "tier0",
+            "tier1",
+            "tier2",
+            "beacon",
+            "dga",
+            "dns_tunnel",
+            "encrypted",
+        ]
+    )
+    emit_threshold: float = Field(default=0.55, ge=0, le=1)
+    beacon_min_observations: int = 12
+
+
+class FusionConfig(_Strict):
+    dedupe_window_s: int = 60
+    incident_window_s: int = 3600
+    escalation_delta: float = 0.15
+    severity: SeverityConfig = Field(default_factory=SeverityConfig)
+
+
+class LedgerConfig(_Strict):
+    enabled: bool = True
+    chain_id: str = "threat-x-testnet"
+    block_alerts: int = 100
+    block_interval_s: float = 5.0
+    heartbeat_s: float = 30.0
+    quorum: int = 2
+    peers: list[str] = Field(default_factory=list)
+    key_file: str = "keys/enclave-node-01.key"
+    node_id: str = "enclave-node-01"
+    chain_path: str = "ledger/chain.jsonl"
+    evm_anchor: bool = False
+
+
+class ApiConfig(_Strict):
+    host: str = "127.0.0.1"
+    port: int = 8080
+    ws_batch_hz: int = 10
+    ring_size: int = 5000
+
+
+class BenchConfig(_Strict):
+    target_pps: int = 100_000
+    max_drop_pct: float = 0.1
+
+
+class SinkConfig(_Strict):
+    alerts_path: str = "alerts/alerts.jsonl"
+    ring_size: int = 5000
+    export_ecs: bool = False
+    export_cef: bool = False
+
+
+class Config(_Strict):
+    site: SiteConfig = Field(default_factory=SiteConfig)
+    capture: CaptureConfig = Field(default_factory=CaptureConfig)
+    ingest: IngestConfig = Field(default_factory=IngestConfig)
+    diode: DiodeConfig = Field(default_factory=DiodeConfig)
+    flow: FlowConfig = Field(default_factory=FlowConfig)
+    sketches: SketchConfig = Field(default_factory=SketchConfig)
+    detect: DetectConfig = Field(default_factory=DetectConfig)
+    fusion: FusionConfig = Field(default_factory=FusionConfig)
+    sink: SinkConfig = Field(default_factory=SinkConfig)
+    ledger: LedgerConfig = Field(default_factory=LedgerConfig)
+    api: ApiConfig = Field(default_factory=ApiConfig)
+    bench: BenchConfig = Field(default_factory=BenchConfig)
+
+    # -- helpers ------------------------------------------------------------
+
+    def capture_networks(self) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+        return [ipaddress.ip_network(c, strict=False) for c in self.capture.networks]
+
+    def policy_hash(self) -> str:
+        """SHA-256 over the canonicalised config.
+
+        Stamped into every ledger block so a verdict can be tied to the exact
+        thresholds that produced it.
+        """
+        from hashlib import sha256
+
+        from threatx.util.canonical import canonical_json
+
+        return sha256(canonical_json(self.model_dump(mode="json"))).hexdigest()
+
+
+def load_config(path: str | Path | None = None, **overrides: Any) -> Config:
+    """Load YAML config. Unknown keys raise; missing file yields defaults."""
+    p = Path(path) if path else DEFAULT_CONFIG_PATH
+    data: dict[str, Any] = {}
+    if p.exists():
+        loaded = yaml.safe_load(p.read_text(encoding="utf-8"))
+        if loaded:
+            data = loaded
+    for dotted, value in overrides.items():
+        if value is None:
+            continue
+        section, _, key = dotted.partition(".")
+        if key:
+            data.setdefault(section, {})[key] = value
+        else:
+            data[section] = value
+    return Config.model_validate(data)

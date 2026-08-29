@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "ThreatClass": {
+      "description": "The 13-label taxonomy. Maps onto the brief's six families -- see\nEXECUTION_PLAN Appendix D for the mapping and the MITRE technique ids.",
+      "enum": [
+        "benign",
+        "ddos_syn_flood",
+        "ddos_udp_amplification",
+        "ddos_slow_http",
+        "recon_vertical_scan",
+        "recon_horizontal_scan",
+        "recon_slow_scan",
+        "c2_beaconing",
+        "encrypted_c2",
+        "dga_domain",
+        "dns_tunneling",
+        "data_exfiltration",
+        "anomaly_unclassified"
+      ],
+      "title": "ThreatClass",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Privacy-preserving indicator for cross-enclave sharing.\n\n``commitment`` is HMAC-SHA256(site_key, \"<kind>:<value>\"). Two enclaves that\nindependently observe the same C2 address produce the same commitment and\ncan corroborate each other, while an outside reader learns nothing about\neither network. Raw IPs and qnames never reach the shared chain.",
+  "properties": {
+    "commitment": {
+      "title": "Commitment",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "ipv4",
+        "ipv6",
+        "domain",
+        "ja3",
+        "ja4"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "threat_class": {
+      "$ref": "#/$defs/ThreatClass"
+    },
+    "first_seen_hour": {
+      "format": "date-time",
+      "title": "First Seen Hour",
+      "type": "string"
+    },
+    "last_seen_hour": {
+      "format": "date-time",
+      "title": "Last Seen Hour",
+      "type": "string"
+    },
+    "confidence_bucket": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "title": "Confidence Bucket",
+      "type": "string"
+    },
+    "observation_count": {
+      "title": "Observation Count",
+      "type": "integer"
+    },
+    "site": {
+      "title": "Site",
+      "type": "string"
+    }
+  },
+  "required": [
+    "commitment",
+    "kind",
+    "threat_class",
+    "first_seen_hour",
+    "last_seen_hour",
+    "confidence_bucket",
+    "observation_count",
+    "site"
+  ],
+  "title": "IoCCommitment",
+  "type": "object"
+}

@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "threat-x"
+version = "0.1.0"
+description = "AI-based detection of cyber threats in unidirectional IP traffic (SIH 26145, NTRO)"
+readme = "README.md"
+# Pinned below 3.13 in the execution plan for nfstream/torch wheels. Phases 0-1
+# use neither and run clean on 3.13; revisit before Phase 6 (LightGBM/SHAP).
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2",
+    "pyyaml",
+    "typer",
+]
+
+[project.optional-dependencies]
+# Phase 3+ : feature planes and models
+ml = ["numpy", "pandas", "pyarrow", "lightgbm", "scikit-learn", "shap", "river"]
+# Phase 5 : evidence ledger
+ledger = ["cryptography", "orjson"]
+# Phase 9 : dashboard
+api = ["fastapi", "uvicorn[standard]", "websockets"]
+# Phase 2 : traffic synthesis (offline only -- never on the hot path)
+synth = ["scapy"]
+# Phase 11 stretch
+evm = ["web3"]
+dev = ["pytest", "pytest-asyncio", "hypothesis", "ruff", "black", "mypy"]
+
+[project.scripts]
+threatx = "threatx.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["threatx*", "diodesim*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.mypy]
+python_version = "3.11"
+# Strict only where correctness is load-bearing; strict everywhere is a
+# hackathon tax (execution plan Phase 0.1).
+files = ["threatx/contracts", "threatx/util", "threatx/config.py"]
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

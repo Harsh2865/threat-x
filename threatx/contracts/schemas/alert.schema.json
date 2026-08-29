@@ -1,0 +1,587 @@
+{
+  "$defs": {
+    "BaselineState": {
+      "description": "EWMA baselines are meaningless until they have warmed up. Alerts that\ndepend on a per-host baseline are suppressed while ``WARMING``.",
+      "enum": [
+        "warming",
+        "ready"
+      ],
+      "title": "BaselineState",
+      "type": "string"
+    },
+    "CaptureMode": {
+      "description": "Which directions of a conversation the enclave can observe.\n\nSee EXECUTION_PLAN Part II.3. This is a deployment property, not a per-flow\none -- but note ``ObservedDirections`` below, which is the per-flow reality\n(asymmetric routing means a bidirectional tap still yields one-sided flows).",
+      "enum": [
+        "bidirectional",
+        "egress_only",
+        "ingress_only"
+      ],
+      "title": "CaptureMode",
+      "type": "string"
+    },
+    "DetectorRef": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "tier": {
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Tier",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "tier"
+      ],
+      "title": "DetectorRef",
+      "type": "object"
+    },
+    "Entity": {
+      "additionalProperties": false,
+      "description": "What the alert is *about*. Correlation and dedupe key off this.",
+      "properties": {
+        "type": {
+          "enum": [
+            "host",
+            "flow",
+            "subnet",
+            "domain",
+            "ja3"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "title": "Entity",
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "One supporting feature -- the brief's \"supporting evidence feature\".\n\nUniform across every tier. Tier-1 fills ``contribution`` from SHAP; Tier-0\nrules fill it from normalised threshold exceedance; specialists from their\nown score decomposition. This is what lets rule alerts and model alerts\nrender identically in the UI (research-file gap XII.5).",
+      "properties": {
+        "feature": {
+          "title": "Feature",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline"
+        },
+        "unit": {
+          "default": "",
+          "title": "Unit",
+          "type": "string"
+        },
+        "contribution": {
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "title": "Contribution",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "feature",
+        "value",
+        "contribution"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Fidelity": {
+      "description": "At what resolution the enclave observes traffic.\n\nDetectors declare ``min_fidelity``; the orchestrator refuses to run one\nwhose requirement is unmet rather than silently producing noise.",
+      "enum": [
+        "full_packet",
+        "sampled_1_in_n",
+        "flow_record"
+      ],
+      "title": "Fidelity",
+      "type": "string"
+    },
+    "FiveTuple": {
+      "additionalProperties": false,
+      "properties": {
+        "src_ip": {
+          "title": "Src Ip",
+          "type": "string"
+        },
+        "src_port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Src Port"
+        },
+        "dst_ip": {
+          "title": "Dst Ip",
+          "type": "string"
+        },
+        "dst_port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dst Port"
+        },
+        "protocol": {
+          "title": "Protocol",
+          "type": "integer"
+        },
+        "ip_version": {
+          "default": 4,
+          "enum": [
+            4,
+            6
+          ],
+          "title": "Ip Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "src_ip",
+        "dst_ip",
+        "protocol"
+      ],
+      "title": "FiveTuple",
+      "type": "object"
+    },
+    "LedgerStatus": {
+      "description": "State of an alert's journey onto the evidence ledger. ``PENDING`` is a\ndesigned state, not an error -- L1 hash chaining is always complete before\nan alert is emitted.",
+      "enum": [
+        "pending",
+        "committed",
+        "failed"
+      ],
+      "title": "LedgerStatus",
+      "type": "string"
+    },
+    "MitreRef": {
+      "additionalProperties": false,
+      "properties": {
+        "tactic": {
+          "title": "Tactic",
+          "type": "string"
+        },
+        "technique": {
+          "title": "Technique",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tactic",
+        "technique"
+      ],
+      "title": "MitreRef",
+      "type": "object"
+    },
+    "ObservedDirections": {
+      "description": "Which directions were actually seen for one specific flow.\n\nResearch-file gap XII.7: at a peering link, asymmetric routing means even a\nbidirectional tap yields flows we only ever see one side of. Degradation is\ntherefore a per-flow property, not only a per-deployment one.",
+      "enum": [
+        "fwd",
+        "rev",
+        "both"
+      ],
+      "title": "ObservedDirections",
+      "type": "string"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Chain of custody -- the brief's opening paragraph asks for exactly this.\n\n``record_hash`` and ``prev_alert_hash`` are the L1 hash chain (always\npresent). The ledger fields are filled asynchronously by the L2 evidence\nledger; ``PENDING`` is a designed state, not a failure.",
+      "properties": {
+        "capture_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Capture Sha256"
+        },
+        "policy_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Hash"
+        },
+        "model_registry_root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Registry Root"
+        },
+        "prev_alert_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prev Alert Hash"
+        },
+        "record_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Record Hash"
+        },
+        "ledger_status": {
+          "$ref": "#/$defs/LedgerStatus",
+          "default": "pending"
+        },
+        "ledger_block_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ledger Block Index"
+        },
+        "merkle_root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Merkle Root"
+        }
+      },
+      "title": "Provenance",
+      "type": "object"
+    },
+    "Severity": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "ThreatClass": {
+      "description": "The 13-label taxonomy. Maps onto the brief's six families -- see\nEXECUTION_PLAN Appendix D for the mapping and the MITRE technique ids.",
+      "enum": [
+        "benign",
+        "ddos_syn_flood",
+        "ddos_udp_amplification",
+        "ddos_slow_http",
+        "recon_vertical_scan",
+        "recon_horizontal_scan",
+        "recon_slow_scan",
+        "c2_beaconing",
+        "encrypted_c2",
+        "dga_domain",
+        "dns_tunneling",
+        "data_exfiltration",
+        "anomaly_unclassified"
+      ],
+      "title": "ThreatClass",
+      "type": "string"
+    },
+    "Window": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "Window",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "2.0.0",
+      "default": "2.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "alert_id": {
+      "format": "uuid",
+      "title": "Alert Id",
+      "type": "string"
+    },
+    "detected_at": {
+      "format": "date-time",
+      "title": "Detected At",
+      "type": "string"
+    },
+    "observed_window": {
+      "$ref": "#/$defs/Window"
+    },
+    "capture_relative_ns": {
+      "title": "Capture Relative Ns",
+      "type": "integer"
+    },
+    "flow_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Flow Id"
+    },
+    "five_tuple": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FiveTuple"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "entity": {
+      "$ref": "#/$defs/Entity"
+    },
+    "vantage": {
+      "default": "",
+      "title": "Vantage",
+      "type": "string"
+    },
+    "threat_class": {
+      "$ref": "#/$defs/ThreatClass"
+    },
+    "severity": {
+      "$ref": "#/$defs/Severity"
+    },
+    "severity_score": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Severity Score",
+      "type": "number"
+    },
+    "confidence": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "confidence_calibration": {
+      "default": "uncalibrated",
+      "title": "Confidence Calibration",
+      "type": "string"
+    },
+    "confidence_ceiling_applied": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Confidence Ceiling Applied"
+    },
+    "detector": {
+      "$ref": "#/$defs/DetectorRef"
+    },
+    "model_bundle": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Model Bundle"
+    },
+    "feature_extractor_version": {
+      "title": "Feature Extractor Version",
+      "type": "string"
+    },
+    "evidence": {
+      "items": {
+        "$ref": "#/$defs/Evidence"
+      },
+      "title": "Evidence",
+      "type": "array"
+    },
+    "mitre_attack": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MitreRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "capture_mode": {
+      "$ref": "#/$defs/CaptureMode"
+    },
+    "degraded": {
+      "default": false,
+      "title": "Degraded",
+      "type": "boolean"
+    },
+    "degraded_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Degraded Reason"
+    },
+    "ingest_fidelity": {
+      "$ref": "#/$defs/Fidelity"
+    },
+    "observed_directions": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ObservedDirections"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "baselines_state": {
+      "$ref": "#/$defs/BaselineState",
+      "default": "ready"
+    },
+    "detection_latency_ms": {
+      "title": "Detection Latency Ms",
+      "type": "integer"
+    },
+    "repeat_count": {
+      "default": 1,
+      "title": "Repeat Count",
+      "type": "integer"
+    },
+    "incident_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Incident Id"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    }
+  },
+  "required": [
+    "alert_id",
+    "detected_at",
+    "observed_window",
+    "capture_relative_ns",
+    "entity",
+    "threat_class",
+    "severity",
+    "severity_score",
+    "confidence",
+    "detector",
+    "feature_extractor_version",
+    "capture_mode",
+    "ingest_fidelity",
+    "detection_latency_ms"
+  ],
+  "title": "Alert",
+  "type": "object"
+}

@@ -1,0 +1,138 @@
+# Threat-X
+
+**AI-based detection of cyber threats in unidirectional IP traffic**
+Smart India Hackathon · Problem statement **26145** · National Technical Research
+Organisation (NTRO) · Theme: **Blockchain & Cybersecurity**
+
+A monitoring enclave sits behind a passive tap or a hardware data diode. It sees
+everything crossing a gateway link and can reach nothing. Threat-X detects,
+classifies and scores cyber threats from that one-way stream alone — no probes,
+no handshakes, no payload decryption, no path back — and publishes tamper-evident
+intelligence.
+
+> **Status: Phase 1 of 11 complete.** Ingest, decapsulation, the simulated data
+> diode, flow assembly and the constraint guards are built and tested. Detection,
+> the evidence ledger and the dashboard follow — see
+> [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md).
+
+---
+
+## Measured so far
+
+Single core, Python 3.13, unpaced replay, no sharding yet (sharding lands in
+Phase 10). Numbers produced by the commands below, not estimated:
+
+| Path | Measured | Conditions |
+|---|---|---|
+| Ingest + parse | **152,000 packets/sec** | 200k packets, 578 B mean |
+| End to end (parse → flow assembly → records) | **64,700 packets/sec ≈ 407 Mbps** | 785 B mean packet, 100 packets/flow |
+| End to end, worst case | **30,100 packets/sec** | pathological: 199,896 flows from 200,000 packets |
+| Packet drop rate | **0.00 %** | reported on every run, never hidden |
+
+The brief requires us to *state and demonstrate* a throughput target
+(constraint (d)). These are honest preliminary readings; the ramp-to-drop-knee
+bench harness that produces the headline number arrives in Phase 10.
+
+## Quick start
+
+```bash
+python -m venv .venv && ./.venv/Scripts/pip install -e ".[dev]"
+```
+
+```bash
+./.venv/Scripts/python -m threatx.cli makepcap --out data/demo.pcap --seconds 30
+```
+
+```bash
+./.venv/Scripts/python -m threatx.cli replay --pcap data/demo.pcap --show-records 10
+```
+
+Show the enforced read-only and no-decryption policy:
+
+```bash
+./.venv/Scripts/python -m threatx.cli guards
+```
+
+### The diode demo
+
+Terminal 1 — the enclave, listening on a receive-only socket:
+
+```bash
+./.venv/Scripts/python -m threatx.cli diode-listen
+```
+
+Terminal 2 — a separate process transmitting one way, with 5 % simulated tap loss:
+
+```bash
+./.venv/Scripts/python -m diodesim.sender --pcap data/demo.pcap --drop-rate 0.05
+```
+
+Kill the enclave. The sender carries on regardless, because nothing ever comes
+back. The enclave reports exactly how many packets the tap dropped, derived from
+sequence gaps rather than assumed to be zero.
+
+## The constraints, and how they are enforced
+
+| Brief constraint | Enforcement | Proof |
+|---|---|---|
+| (a) Read-only ingest, no return path | `EgressGuard` denies connect/sendto into the observed network and blocks raw sockets outright | `tests/test_no_return_path.py` (9 tests) |
+| (b) No payload decryption | `PayloadBudgetGuard` — the only component that may retain payload, limited to four declared cleartext regions | `tests/test_no_decryption.py` (8 tests) |
+| (c) Streaming, not batch | 5 s active timeout emits partial records while flows are still running | `tests/test_flow_table.py::test_active_timeout_emits_partial_records` |
+| (d) Defined throughput target | Measured and reported on every run, drops included | table above; Phase 10 bench harness |
+| (e) Standardised alert schema | Alert v2.0.0, JSON Schema exported and diffed in CI | `tests/test_contracts.py` |
+
+Full argument: [`docs/NO_RETURN_PATH.md`](docs/NO_RETURN_PATH.md).
+
+## What exists now
+
+```
+threatx/
+  contracts/      frozen data contracts (Phase 0) — Observation, FlowRecord,
+                  Alert v2.0.0, LedgerBlock, FeatureSpec
+  guards.py       EgressGuard + PayloadBudgetGuard  ← constraints (a) and (b)
+  ingest/         pcap reader/writer, wall-clock-accurate replay, diode
+                  listener, encapsulation parser, ring buffer
+  flow/           canonical keying, Welford accumulators, bounded LRU table
+  testing/        hand-rolled packet builders for golden fixtures
+  config.py       one YAML file, no magic numbers, unknown key = hard error
+  cli.py          threatx replay | diode-listen | makepcap | guards | schema
+diodesim/         the transmit side of a simulated data diode
+```
+
+Encapsulation handled: VLAN, QinQ, MPLS, GRE (with optional key), VXLAN, IPv6
+with extension-header chains, IPv4 fragments, raw-IP and Linux SLL link types.
+A parser that assumes plain Ethernet/IPv4 silently misreads a real peering link.
+
+## Design decisions worth knowing
+
+**Slotted dataclasses on the hot path, pydantic on the cold path.** An
+`Observation` is built once per packet at ~100k/s; pydantic validation would cost
+3–6 µs each and cap throughput before any real work. Alerts are low-rate, so they
+get full validation and JSON Schema export. Contract stability is still enforced
+— field fingerprints are exported and diffed in CI.
+
+**A hand-rolled parser instead of dpkt.** dpkt materialises payload objects per
+layer, which would make "the enclave never held the payload" unprovable. Here,
+payload is reached exactly once, through the budget guard.
+
+**Wall-clock-accurate replay by default.** Replaying a pcap as fast as it reads
+collapses every inter-arrival gap and silently destroys every timing feature.
+`--no-pace` exists for benchmarking and reports `timing_preserved: false` so a
+number produced that way can never be mistaken for a live-rate claim.
+
+## Tests
+
+```bash
+./.venv/Scripts/python -m pytest tests/ -q
+```
+
+88 tests. The four that matter most are the constraint tests in the table above:
+they are the difference between claiming compliance and demonstrating it.
+
+## Documentation
+
+| File | Contents |
+|---|---|
+| [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md) | All 11 phases, the compliance audit, the ledger design, the timeline |
+| [`docs/NO_RETURN_PATH.md`](docs/NO_RETURN_PATH.md) | The read-only and no-decryption proof |
+| `RESEARCH_SIH26145.md` | Detection science: features, models, threat playbooks |

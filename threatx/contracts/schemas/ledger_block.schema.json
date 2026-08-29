@@ -1,0 +1,135 @@
+{
+  "$defs": {
+    "NodeSignature": {
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "title": "Node",
+          "type": "string"
+        },
+        "sig": {
+          "title": "Sig",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "sig"
+      ],
+      "title": "NodeSignature",
+      "type": "object"
+    },
+    "Window": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "Window",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One sealed batch of alerts.\n\n``model_registry_root`` and ``policy_hash`` are what make this more than a\nlog: the chain proves *which model and which thresholds* produced the\nverdicts inside. Swap the model silently after the fact and verification\nfails.",
+  "properties": {
+    "index": {
+      "title": "Index",
+      "type": "integer"
+    },
+    "chain_id": {
+      "title": "Chain Id",
+      "type": "string"
+    },
+    "prev_block_hash": {
+      "title": "Prev Block Hash",
+      "type": "string"
+    },
+    "merkle_root": {
+      "title": "Merkle Root",
+      "type": "string"
+    },
+    "alert_count": {
+      "title": "Alert Count",
+      "type": "integer"
+    },
+    "window": {
+      "$ref": "#/$defs/Window"
+    },
+    "producer": {
+      "title": "Producer",
+      "type": "string"
+    },
+    "model_registry_root": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Model Registry Root"
+    },
+    "capture_sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Capture Sha256"
+    },
+    "policy_hash": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Policy Hash"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "signatures": {
+      "items": {
+        "$ref": "#/$defs/NodeSignature"
+      },
+      "title": "Signatures",
+      "type": "array"
+    }
+  },
+  "required": [
+    "index",
+    "chain_id",
+    "prev_block_hash",
+    "merkle_root",
+    "alert_count",
+    "window",
+    "producer",
+    "created_at"
+  ],
+  "title": "LedgerBlock",
+  "type": "object"
+}

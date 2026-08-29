@@ -1,0 +1,60 @@
+{
+  "contracts_version": "1.0.0",
+  "fields": {
+    "FlowKey": {
+      "ip_a": "str",
+      "port_a": "int",
+      "ip_b": "str",
+      "port_b": "int",
+      "proto": "int",
+      "ip_version": "int"
+    },
+    "DirectionStats": {
+      "packets": "int",
+      "bytes_": "int",
+      "len_min": "int",
+      "len_max": "int",
+      "len_mean": "float",
+      "len_m2": "float",
+      "iat_min_ns": "int",
+      "iat_max_ns": "int",
+      "iat_mean_ns": "float",
+      "iat_m2_ns": "float",
+      "iat_count": "int",
+      "ttl_mean": "float",
+      "ttl_m2": "float",
+      "ttl_count": "int",
+      "small_pkts": "int",
+      "mtu_pkts": "int",
+      "syn": "int",
+      "fin": "int",
+      "rst": "int",
+      "psh": "int",
+      "ack": "int",
+      "urg": "int",
+      "ece": "int",
+      "cwr": "int",
+      "init_win": "int | None"
+    },
+    "FlowRecord": {
+      "flow_id": "str",
+      "key": "FlowKey",
+      "initiator": "str | None",
+      "first_seen_ns": "int",
+      "last_seen_ns": "int",
+      "window_index": "int",
+      "is_final": "bool",
+      "close_reason": "str",
+      "fwd": "DirectionStats",
+      "rev": "DirectionStats",
+      "observed_directions": "ObservedDirections",
+      "capture_mode": "CaptureMode",
+      "fidelity": "Fidelity",
+      "sample_rate": "int",
+      "vantage": "str",
+      "encap": "tuple[str, ...]",
+      "splt": "list[tuple[int, int]]",
+      "splt_valid": "bool"
+    }
+  }
+}

@@ -1,0 +1,139 @@
+"""Minimal classic-pcap reader and writer.
+
+Deliberately dependency-free: the golden test captures in tests/data are built
+by this writer, so the parser under test and the fixtures that exercise it share
+no third-party code path.
+
+pcapng is not supported. It is a container format with interface-description
+blocks and per-block options, and supporting it properly is a day of work that
+buys nothing for this prototype -- so we detect it and say so, rather than
+misparsing it.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+MAGIC_USEC_LE = 0xA1B2C3D4
+MAGIC_USEC_BE = 0xD4C3B2A1
+MAGIC_NSEC_LE = 0xA1B23C4D
+MAGIC_NSEC_BE = 0x4D3CB2A1
+MAGIC_PCAPNG = 0x0A0D0D0A
+
+
+class PcapFormatError(ValueError):
+    pass
+
+
+@dataclass(slots=True)
+class PcapPacket:
+    ts_ns: int  # absolute capture timestamp in nanoseconds
+    data: bytes
+    orig_len: int
+
+
+class PcapReader:
+    """Iterate a classic pcap file.
+
+    ``ts_ns`` is absolute (from the capture's own clock). The replayer converts
+    it to capture-relative time; nothing downstream depends on the absolute
+    value except provenance.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._fh = self.path.open("rb")
+        header = self._fh.read(24)
+        if len(header) < 24:
+            self._fh.close()
+            raise PcapFormatError(f"{self.path}: file too short to be a pcap")
+        magic = struct.unpack("<I", header[:4])[0]
+        if magic == MAGIC_PCAPNG:
+            self._fh.close()
+            raise PcapFormatError(
+                f"{self.path}: this is a pcapng file. Convert it first:\n"
+                f"    editcap -F pcap {self.path} out.pcap"
+            )
+        if magic in (MAGIC_USEC_LE, MAGIC_NSEC_LE):
+            self._endian = "<"
+        elif magic in (MAGIC_USEC_BE, MAGIC_NSEC_BE):
+            self._endian = ">"
+        else:
+            self._fh.close()
+            raise PcapFormatError(f"{self.path}: not a pcap file (magic 0x{magic:08x})")
+        self._nano = magic in (MAGIC_NSEC_LE, MAGIC_NSEC_BE)
+        fields = struct.unpack(f"{self._endian}HHiIII", header[4:])
+        self.version = (fields[0], fields[1])
+        self.snaplen = fields[4]
+        self.linktype = fields[5]
+        self._rec = struct.Struct(f"{self._endian}IIII")
+
+    def __iter__(self) -> Iterator[PcapPacket]:
+        read = self._fh.read
+        size = self._rec.size
+        unpack = self._rec.unpack
+        mult = 1 if self._nano else 1000
+        while True:
+            hdr = read(size)
+            if len(hdr) < size:
+                return
+            ts_sec, ts_frac, incl_len, orig_len = unpack(hdr)
+            data = read(incl_len)
+            if len(data) < incl_len:
+                return  # truncated final record
+            yield PcapPacket(ts_sec * 1_000_000_000 + ts_frac * mult, data, orig_len)
+
+    def close(self) -> None:
+        self._fh.close()
+
+    def __enter__(self) -> PcapReader:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class PcapWriter:
+    """Write classic pcap with nanosecond timestamps."""
+
+    def __init__(self, path: str | Path, linktype: int = 1, snaplen: int = 262144) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._fh = self.path.open("wb")
+        self._fh.write(struct.pack("<IHHiIII", MAGIC_NSEC_LE, 2, 4, 0, 0, snaplen, linktype))
+        self._rec = struct.Struct("<IIII")
+
+    def write(self, ts_ns: int, data: bytes, orig_len: int | None = None) -> None:
+        n = len(data)
+        self._fh.write(
+            self._rec.pack(ts_ns // 1_000_000_000, ts_ns % 1_000_000_000, n, orig_len or n)
+        )
+        self._fh.write(data)
+
+    def close(self) -> None:
+        self._fh.close()
+
+    def __enter__(self) -> PcapWriter:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+def capture_sha256(path: str | Path) -> str:
+    """Hash of the whole capture, stamped into every alert's provenance.
+
+    This is why per-packet payload hashing is off by default: capture-level
+    integrity is what a forensic reader actually needs, and it costs one pass
+    instead of one hash per packet.
+    """
+    from hashlib import sha256
+
+    h = sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()

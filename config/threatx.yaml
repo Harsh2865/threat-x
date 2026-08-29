@@ -1,0 +1,94 @@
+# Threat-X configuration -- the single source of truth for every tunable.
+# Unknown keys are a hard error at startup (Config uses extra="forbid").
+
+site:
+  id: "site-01"
+  timezone: "Asia/Kolkata"          # required: "off hours" needs a declared clock
+  asset_criticality:
+    "10.4.0.0/16": 1.0              # OT segment
+    "10.9.0.0/16": 0.5              # corporate
+
+capture:
+  mode: bidirectional               # bidirectional | egress_only | ingress_only
+  fidelity: full_packet             # full_packet | sampled_1_in_n | flow_record
+  networks: ["10.0.0.0/8"]          # the EgressGuard refuses to reach these
+  vantage: "gw-peering-01"
+
+ingest:
+  source: pcap                      # pcap | diode | nic | ipfix | sflow
+  path: "data/demo.pcap"
+  speed: 1.0                        # replay speed factor; 0 < speed
+  loop: false
+  ring_size: 65536
+  workers: 4
+  hash_payloads: false              # capture-level hashing gives provenance cheaper
+  max_packets: null
+
+diode:
+  host: "127.0.0.1"
+  port: 9999
+  drop_rate: 0.0                    # simulated tap loss, for degradation demos
+  reorder_rate: 0.0
+  recv_buffer_bytes: 8388608
+
+flow:
+  table_size: 1048576               # 2^20 bounded LRU
+  active_timeout_s: 5.0             # emit a partial record every 5 s of a long flow
+  idle_timeout_s: 15.0
+  splt_n: 20
+  sweep_interval_s: 0.1
+  close_on_fin: true
+
+sketches:
+  cms: {w: 2048, d: 4}
+  hll: {p: 12}
+  misra_gries: {k: 256}
+  entropy_topk: 1024
+  windows_s: [1, 10, 60, 600]
+  ewma_alpha: 0.05
+  warmup_s: 300                     # baselines are suppressed until warm
+
+detect:
+  enabled: [tier0, tier1, tier2, beacon, dga, dns_tunnel, encrypted]
+  emit_threshold: 0.55
+  beacon_min_observations: 12
+
+fusion:
+  dedupe_window_s: 60
+  incident_window_s: 3600
+  escalation_delta: 0.15
+  severity:
+    weights: {base: 0.45, conf: 0.30, impact: 0.15, asset: 0.10}
+    killchain_bonus: 0.15
+    thresholds: {critical: 0.85, high: 0.65, medium: 0.45}
+    critical_min_confidence: 0.70
+    critical_requires_not_degraded: true   # a degraded mode cannot yield CRITICAL
+
+sink:
+  alerts_path: "alerts/alerts.jsonl"
+  ring_size: 5000
+  export_ecs: false
+  export_cef: false
+
+ledger:
+  enabled: true
+  chain_id: "threat-x-testnet"
+  block_alerts: 100
+  block_interval_s: 5.0
+  heartbeat_s: 30.0
+  quorum: 2
+  peers: ["http://127.0.0.1:7001", "http://127.0.0.1:7002", "http://127.0.0.1:7003"]
+  key_file: "keys/enclave-node-01.key"
+  node_id: "enclave-node-01"
+  chain_path: "ledger/chain.jsonl"
+  evm_anchor: false
+
+api:
+  host: "127.0.0.1"
+  port: 8080
+  ws_batch_hz: 10
+  ring_size: 5000
+
+bench:
+  target_pps: 100000
+  max_drop_pct: 0.1

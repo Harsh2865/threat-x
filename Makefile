@@ -1,0 +1,45 @@
+# Threat-X — SIH 26145
+# A judge must be able to run this project in one command. That is a
+# deliverable, not hygiene.
+
+PY := ./.venv/Scripts/python
+PCAP := data/demo.pcap
+
+.PHONY: setup test lint demo pcap replay diode guards schema clean
+
+setup:
+	python -m venv .venv
+	$(PY) -m pip install --upgrade pip
+	$(PY) -m pip install -e ".[dev]"
+
+test:
+	$(PY) -m pytest tests/ -q
+
+lint:
+	$(PY) -m ruff check threatx diodesim tests
+	$(PY) -m black --check threatx diodesim tests
+
+pcap:
+	$(PY) -m threatx.cli makepcap --out $(PCAP) --seconds 30
+
+replay: pcap
+	$(PY) -m threatx.cli replay --pcap $(PCAP) --show-records 10
+
+# Phase 1 demo: replay at true capture speed, showing flow records stream out
+# while the capture is still playing (brief constraint (c)).
+demo: pcap
+	$(PY) -m threatx.cli replay --pcap $(PCAP) --speed 5 --show-records 20
+
+# The diode demo needs two terminals; this is the enclave half.
+diode:
+	$(PY) -m threatx.cli diode-listen
+
+guards:
+	$(PY) -m threatx.cli guards
+
+schema:
+	$(PY) -m threatx.cli schema export
+
+clean:
+	rm -rf .pytest_cache .ruff_cache .mypy_cache
+	find . -name __pycache__ -type d -exec rm -rf {} +

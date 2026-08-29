@@ -1,0 +1,31 @@
+{
+  "contracts_version": "1.0.0",
+  "fields": {
+    "ts_ns": "int",
+    "wall_ns": "int",
+    "src_ip": "str",
+    "dst_ip": "str",
+    "proto": "int",
+    "ip_version": "int",
+    "src_port": "int | None",
+    "dst_port": "int | None",
+    "l3_len": "int",
+    "l4_payload_len": "int",
+    "wire_len": "int",
+    "tcp_flags": "int | None",
+    "tcp_window": "int | None",
+    "tcp_seq": "int | None",
+    "tcp_opts_hash": "int | None",
+    "ttl": "int | None",
+    "ip_id": "int | None",
+    "df_flag": "bool",
+    "is_fragment": "bool",
+    "direction": "Direction",
+    "fidelity": "Fidelity",
+    "sample_rate": "int",
+    "encap": "tuple[str, ...]",
+    "vantage": "str",
+    "payload_slice": "bytes | None",
+    "payload_kind": "str | None"
+  }
+}

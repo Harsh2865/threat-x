@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+
+      - name: Lint
+        run: |
+          ruff check threatx diodesim tests
+          black --check threatx diodesim tests
+
+      - name: Tests
+        run: pytest tests/ -q
+
+      # A contract change without a CONTRACTS_VERSION bump breaks four parallel
+      # tracks at once, so the exported schemas are diffed on every push.
+      - name: Contract schemas are current
+        run: |
+          python -m threatx.cli schema export
+          git diff --exit-code threatx/contracts/schemas/
+
+      - name: Constraint compliance (brief a, b, c, e)
+        run: |
+          pytest tests/test_no_return_path.py tests/test_no_decryption.py -q
+          pytest tests/test_flow_table.py::test_active_timeout_emits_partial_records -q
+          pytest tests/test_contracts.py -q
+
+      - name: End-to-end smoke
+        run: |
+          python -m threatx.cli makepcap --out data/ci.pcap --seconds 10
+          python -m threatx.cli replay --pcap data/ci.pcap --no-pace

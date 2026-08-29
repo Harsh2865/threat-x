@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Signing keys never enter the repo.
+keys/
+*.key
+
+# Generated artefacts
+data/*.pcap
+data/*.manifest.json
+alerts/
+ledger/*.jsonl
+models/*/
+bench/results/*.json
+eval/results/*
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Golden test captures ARE committed -- they are fixtures, not output.
+!tests/data/*.pcap
