@@ -33,7 +33,7 @@ dev = ["pytest", "pytest-asyncio", "hypothesis", "ruff", "black", "mypy"]
 threatx = "threatx.cli:app"
 
 [tool.setuptools.packages.find]
-include = ["threatx*", "diodesim*"]
+include = ["threatx*", "diodesim*", "synth*"]
 
 [tool.ruff]
 line-length = 100

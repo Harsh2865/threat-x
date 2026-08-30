@@ -19,13 +19,22 @@ from threatx.contracts.enums import (
     ObservedDirections,
 )
 
+#: Keying runs once per packet and addresses repeat heavily, so the packed form
+#: is memoised rather than re-parsed.
+_SORT_KEYS: dict[str, bytes] = {}
+
 
 def _ip_sort_key(ip: str) -> bytes:
     """Sort IPs by their packed bytes so ordering is version-consistent."""
-    try:
-        return ipaddress.ip_address(ip).packed
-    except ValueError:  # malformed address: fall back to raw bytes
-        return ip.encode("utf-8", "replace")
+    packed = _SORT_KEYS.get(ip)
+    if packed is None:
+        try:
+            packed = ipaddress.ip_address(ip).packed
+        except ValueError:  # malformed address: fall back to raw bytes
+            packed = ip.encode("utf-8", "replace")
+        if len(_SORT_KEYS) < 1 << 17:
+            _SORT_KEYS[ip] = packed
+    return packed
 
 
 @dataclass(frozen=True, slots=True)

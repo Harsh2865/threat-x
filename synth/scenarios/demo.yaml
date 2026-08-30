@@ -1,0 +1,84 @@
+# Ten minutes of traffic covering all six threat families.
+#
+# The three episodes on 10.4.19.32 are deliberately sequenced recon -> beacon ->
+# exfiltration so the correlation stage has a real multi-stage incident to find
+# rather than a synthetic one bolted on later.
+
+name: demo
+seed: 1337
+duration_s: 600
+
+background:
+  enabled: [web, ntp, modbus, telemetry, updates, backup, cdn]
+  clients: 24
+  ntp_clients: 6
+  modbus_pollers: 4
+  telemetry_agents: 8
+  update_checkers: 5
+  backup_hosts: 1
+  cdn_clients: 6
+
+episodes:
+  # --- the kill chain, one host ---
+  - family: recon_horizontal_scan
+    start_s: 60
+    end_s: 140
+    params: {src: "10.4.19.32", subnet: "10.4.20", dport: 445, hosts: 254, rate: 90}
+
+  - family: c2_beaconing
+    start_s: 180
+    end_s: 480
+    params:
+      src: "10.4.19.32"
+      dst: "185.203.116.44"
+      dport: 8080
+      period_s: 30
+      jitter_pct: 0.18
+      payload_bytes: 512
+
+  - family: data_exfiltration
+    start_s: 470
+    end_s: 580
+    params: {src: "10.4.19.32", dst: "91.219.236.14", total_mb: 180, mode: bulk}
+
+  # --- independent episodes ---
+  - family: recon_vertical_scan
+    start_s: 100
+    end_s: 160
+    params: {src: "10.4.19.77", dst: "10.4.20.10", ports: 1200, rate: 220}
+
+  - family: ddos_syn_flood
+    start_s: 240
+    end_s: 300
+    params: {dst: "10.4.20.80", dport: 80, pps: 3000, spoofed: true}
+
+  - family: ddos_udp_amplification
+    start_s: 330
+    end_s: 380
+    params: {dst: "10.4.20.80", service_port: 53, reflectors: 14, pps: 1800}
+
+  - family: ddos_slow_http
+    start_s: 200
+    end_s: 420
+    params: {src: "203.0.113.55", dst: "10.4.20.81", sockets: 160, write_interval_s: 11}
+
+  - family: dga_domain
+    start_s: 150
+    end_s: 260
+    params: {src: "10.4.19.55", family: cryptolocker, count: 240, hit_rate: 0.02}
+
+  - family: dns_tunneling
+    start_s: 300
+    end_s: 520
+    params: {src: "10.4.19.61", parent: "t.exfil-dns.net", qps: 10, label_len: 48}
+
+  - family: encrypted_c2
+    start_s: 120
+    end_s: 500
+    params:
+      src: "10.4.19.41"
+      dst: "45.147.230.19"
+      sni: "cdn-eu-metrics.net"
+      tls_profile: go_implant
+      period_s: 45
+      jitter_pct: 0.2

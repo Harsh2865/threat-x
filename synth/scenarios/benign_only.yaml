@@ -1,0 +1,21 @@
+# One clean hour, no attacks at all.
+#
+# This is what false-positives-per-hour is measured on. It is the first number a
+# real operator asks for and the one most easily skipped, so it gets its own
+# scenario rather than being an afterthought.
+
+name: benign_only
+seed: 4242
+duration_s: 3600
+
+background:
+  enabled: [web, ntp, modbus, telemetry, updates, backup, cdn]
+  clients: 32
+  ntp_clients: 8
+  modbus_pollers: 6
+  telemetry_agents: 10
+  update_checkers: 6
+  backup_hosts: 2
+  cdn_clients: 8
+
+episodes: []

@@ -1,0 +1,87 @@
+# Evaluation capture: every family, several instances each, varied parameters.
+#
+# Deliberately harder than the demo. Beacons run at three different periods and
+# jitters, scans at three speeds, and the exfiltration is low-and-slow rather
+# than bulk so it sits under a fixed threshold.
+
+name: eval_full
+seed: 20260830
+duration_s: 1800
+
+background:
+  enabled: [web, ntp, modbus, telemetry, updates, backup, cdn]
+  clients: 40
+  ntp_clients: 10
+  modbus_pollers: 8
+  telemetry_agents: 12
+  update_checkers: 8
+  backup_hosts: 2
+  cdn_clients: 10
+
+episodes:
+  - family: c2_beaconing
+    start_s: 120
+    end_s: 900
+    params: {src: "10.4.19.32", dst: "185.203.116.44", period_s: 15, jitter_pct: 0.05}
+  - family: c2_beaconing
+    start_s: 300
+    end_s: 1500
+    params: {src: "10.4.19.33", dst: "194.147.78.9", period_s: 60, jitter_pct: 0.25}
+  - family: c2_beaconing
+    start_s: 600
+    end_s: 1700
+    params: {src: "10.4.19.34", dst: "5.188.206.10", period_s: 300, jitter_pct: 0.4}
+
+  - family: encrypted_c2
+    start_s: 200
+    end_s: 1400
+    params: {src: "10.4.19.41", tls_profile: go_implant, period_s: 45, jitter_pct: 0.2}
+  - family: encrypted_c2
+    start_s: 700
+    end_s: 1600
+    params: {src: "10.4.19.42", dst: "80.66.75.14", tls_profile: custom_openssl, period_s: 90, jitter_pct: 0.3}
+
+  - family: recon_vertical_scan
+    start_s: 150
+    end_s: 260
+    params: {src: "10.4.19.77", dst: "10.4.20.10", ports: 4000, rate: 400}
+  - family: recon_horizontal_scan
+    start_s: 400
+    end_s: 520
+    params: {src: "10.4.19.78", subnet: "10.4.21", dport: 3389, hosts: 254, rate: 60}
+  - family: recon_slow_scan
+    start_s: 200
+    end_s: 1700
+    params: {src: "10.4.19.79", subnet: "10.4.22", rate: 0.25}
+
+  - family: ddos_syn_flood
+    start_s: 800
+    end_s: 880
+    params: {dst: "10.4.20.80", pps: 6000}
+  - family: ddos_udp_amplification
+    start_s: 1000
+    end_s: 1070
+    params: {dst: "10.4.20.80", service_port: 11211, reflectors: 8, pps: 2200}
+  - family: ddos_slow_http
+    start_s: 500
+    end_s: 1100
+    params: {dst: "10.4.20.81", sockets: 240, write_interval_s: 14}
+
+  - family: dga_domain
+    start_s: 300
+    end_s: 500
+    params: {src: "10.4.19.55", family: banjori, count: 300}
+  - family: dga_domain
+    start_s: 900
+    end_s: 1100
+    params: {src: "10.4.19.56", family: suppobox, count: 200}
+
+  - family: dns_tunneling
+    start_s: 600
+    end_s: 1500
+    params: {src: "10.4.19.61", qps: 18, label_len: 60}
+
+  - family: data_exfiltration
+    start_s: 1200
+    end_s: 1750
+    params: {src: "10.4.19.36", total_mb: 90, mode: slow, sessions: 70}

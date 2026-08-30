@@ -67,10 +67,12 @@ class Pipeline:
         source: Source,
         on_record: Callable[[FlowRecord], None] | None = None,
         install_guards: bool = True,
+        extractor: object | None = None,
     ) -> None:
         self.config = config
         self.source = source
         self.on_record = on_record
+        self.extractor = extractor
         self.stats = PipelineStats()
         self._egress: EgressGuard | None = None
         self._install_guards = install_guards
@@ -116,8 +118,11 @@ class Pipeline:
         emit = self.on_record
         table = self.flows
 
+        extractor = self.extractor
         for obs in self.source.observations():
             self.stats.observations += 1
+            if extractor is not None:
+                extractor.observe(obs)
             for rec in table.add(obs):
                 self.stats.records += 1
                 if emit is not None:

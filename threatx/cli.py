@@ -216,12 +216,152 @@ def guards(
 @app.command()
 def features() -> None:
     """Regenerate docs/FEATURES.md from the feature registry."""
+    # Importing the extractor pulls in every plane, which is what populates the
+    # registry; without it the table comes out empty.
     from threatx.contracts.features import REGISTRY
+    from threatx.features import extractor as _planes  # noqa: F401
 
     out = Path("docs/FEATURES.md")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(REGISTRY.to_markdown(), encoding="utf-8")
     _echo_json({"written": str(out), "features": len(REGISTRY)})
+
+
+@app.command()
+def extract(
+    pcap: Annotated[Path, typer.Option("--pcap")],
+    out: Annotated[Path, typer.Option("--out")] = Path("data/features.csv"),
+    manifest_path: Annotated[Path | None, typer.Option("--manifest")] = None,
+    config_path: Annotated[Path | None, typer.Option("--config", "-c")] = None,
+    capture_mode: Annotated[str | None, typer.Option("--capture-mode")] = None,
+) -> None:
+    """Extract the feature matrix from a capture, with labels when a manifest is given."""
+    import csv
+    from collections import Counter
+
+    from threatx.features.extractor import FeatureExtractor
+    from threatx.ingest.pcap_replay import PcapReplaySource
+    from threatx.pipeline import Pipeline
+
+    cfg = load_config(config_path)
+    if capture_mode:
+        cfg.capture.mode = CaptureMode(capture_mode)
+
+    manifest = None
+    if manifest_path is None:
+        guess = pcap.with_suffix(".manifest.json")
+        if guess.exists():
+            manifest_path = guess
+    if manifest_path is not None:
+        from synth.manifest import Manifest
+
+        manifest = Manifest.read(manifest_path)
+
+    extractor = FeatureExtractor(cfg)
+    columns = extractor.column_names()
+    meta = ["flow_id", "ts_s", "src_ip", "dst_ip", "dst_port", "protocol", "sni", "qname"]
+    label_cols = ["label", "episode_id", "label_partial"] if manifest else []
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    counts: Counter[str] = Counter()
+    masked = 0
+    source = PcapReplaySource(path=pcap, pace=False, fidelity=cfg.capture.fidelity)
+    with out.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(meta + columns + label_cols)
+        with Pipeline(cfg, source, install_guards=False, extractor=extractor) as pipe:
+            for rec in pipe.records():
+                row = extractor.on_flow(rec)
+                masked += len(row.unavailable)
+                line = [
+                    row.flow_id,
+                    round(row.ts_ns / 1e9, 6),
+                    row.src_ip,
+                    row.dst_ip,
+                    row.dst_port,
+                    row.protocol,
+                    row.sni,
+                    row.qname,
+                ]
+                # An unavailable feature is written empty, never as a zero.
+                line += ["" if c in row.unavailable else row.values.get(c, "") for c in columns]
+                if manifest:
+                    family, ep_id, partial = manifest.label(
+                        row.src_ip,
+                        row.dst_ip,
+                        row.dst_port,
+                        rec.first_seen_ns / 1e9,
+                        row.ts_ns / 1e9,
+                    )
+                    if ep_id is None:
+                        family2, ep2, partial2 = manifest.label(
+                            row.dst_ip, row.src_ip, None, rec.first_seen_ns / 1e9, row.ts_ns / 1e9
+                        )
+                        if ep2:
+                            family, ep_id, partial = family2, ep2, partial2
+                    counts[family.value] += 1
+                    line += [family.value, ep_id or "", int(partial)]
+                writer.writerow(line)
+
+    _echo_json(
+        {
+            "rows": extractor.rows_emitted,
+            "columns": len(columns),
+            "out": str(out),
+            "megabytes": round(out.stat().st_size / 1e6, 2),
+            "masked_cells": masked,
+            "dns_queries": extractor.dns.queries_seen,
+            "tls_hellos": extractor.tls.hellos_seen,
+            "labels": dict(counts.most_common()) if manifest else None,
+        }
+    )
+
+
+@app.command()
+def synth(
+    scenario: Annotated[Path, typer.Option("--scenario", "-s")],
+    out: Annotated[Path, typer.Option("--out")] = Path("data/synth.pcap"),
+) -> None:
+    """Generate a labelled capture and its ground-truth manifest."""
+    from synth.generate import load_scenario, write
+
+    spec = load_scenario(scenario)
+    pcap_path, manifest = write(spec, out)
+    _echo_json(
+        {
+            "scenario": manifest.scenario,
+            "seed": manifest.seed,
+            "duration_s": manifest.duration_s,
+            "pcap": str(pcap_path),
+            "manifest": str(Path(out).with_suffix(".manifest.json")),
+            "megabytes": round(pcap_path.stat().st_size / 1e6, 1),
+            "packets": manifest.packets,
+            "episodes": manifest.counts(),
+            "hard_negatives": len(manifest.hard_negatives),
+            "capture_sha256": manifest.capture_sha256,
+        }
+    )
+
+
+@app.command("synth-sweep")
+def synth_sweep(
+    scenario: Annotated[Path, typer.Option("--scenario", "-s")],
+    family: Annotated[str, typer.Option("--family")],
+    param: Annotated[str, typer.Option("--param")],
+    values: Annotated[str, typer.Option("--values", help="comma separated")],
+    out_dir: Annotated[Path, typer.Option("--out-dir")] = Path("data/sweep"),
+) -> None:
+    """Regenerate a scenario once per parameter value, for robustness curves."""
+    from synth.generate import load_scenario, sweep, write
+
+    spec = load_scenario(scenario)
+    parsed = [float(v) for v in values.split(",")]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for name, clone in sweep(spec, family, param, parsed):
+        pcap_path, manifest = write(clone, out_dir / f"{name}.pcap")
+        results.append({"name": name, "pcap": str(pcap_path), "packets": manifest.packets})
+    _echo_json({"family": family, "param": param, "captures": results})
 
 
 if __name__ == "__main__":

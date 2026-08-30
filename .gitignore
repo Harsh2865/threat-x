@@ -18,6 +18,8 @@ CLAUDE.md
 # Generated artefacts
 data/*.pcap
 data/*.manifest.json
+data/*.csv
+data/sweep/
 alerts/
 ledger/*.jsonl
 models/*/
