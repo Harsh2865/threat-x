@@ -31,6 +31,8 @@ class PipelineStats:
     flow_table: dict[str, int] = field(default_factory=dict)
     open_flows: int = 0
     pacing_max_lag_ms: float = 0.0
+    pacing_mean_lag_ms: float = 0.0
+    pacing_late_packets: int = 0
 
     @property
     def pps(self) -> float:
@@ -49,6 +51,8 @@ class PipelineStats:
             "flow_records_per_sec": round(self.records_per_s, 1),
             "open_flows": self.open_flows,
             "pacing_max_lag_ms": round(self.pacing_max_lag_ms, 3),
+            "pacing_mean_lag_ms": round(self.pacing_mean_lag_ms, 3),
+            "pacing_late_packets": self.pacing_late_packets,
             "ingest": self.ingest.to_dict(),
             "flow_table": self.flow_table,
         }
@@ -139,4 +143,9 @@ class Pipeline:
         self.stats.open_flows = len(self.flows)
         pacing = getattr(self.source, "pacing", None)
         if pacing is not None:
+            # Max lag alone is misleading: one late packet on a busy machine
+            # looks alarming. Mean lag and the late-packet count say whether
+            # replay actually kept to the capture's clock.
             self.stats.pacing_max_lag_ms = pacing.max_lag_ns / 1e6
+            self.stats.pacing_mean_lag_ms = pacing.mean_lag_ns / 1e6
+            self.stats.pacing_late_packets = pacing.late_packets
