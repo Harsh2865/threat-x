@@ -355,3 +355,51 @@ def test_retention_bound_is_reported_not_silent():
         correlator.add(alert(ThreatClass.RECON_VERTICAL_SCAN, f"10.0.0.{i}"), i * NS)
     assert len(correlator.all_incidents()) == 3
     assert correlator.dropped == 3
+
+
+def test_flood_alerts_are_keyed_on_the_victim_not_the_spoofed_source():
+    """A spoofed flood has a fresh source per packet. Keying on the source makes
+    every packet its own entity, which suppression can never collapse."""
+    from threatx.detect.engine import alert_entity
+
+    victim = FeatureRow(
+        flow_id="f",
+        ts_ns=0,
+        src_ip="203.0.113.9",
+        dst_ip="10.4.20.80",
+        dst_port=80,
+        protocol=6,
+        capture_mode=CaptureMode.BIDIRECTIONAL,
+        fidelity=Fidelity.FULL_PACKET,
+        values={},
+    )
+    assert alert_entity(ThreatClass.DDOS_SYN_FLOOD, victim) == "10.4.20.80"
+    assert alert_entity(ThreatClass.DDOS_UDP_AMPLIFICATION, victim) == "10.4.20.80"
+    assert alert_entity(ThreatClass.DDOS_SLOW_HTTP, victim) == "10.4.20.80"
+    # Source-oriented classes still name the actor.
+    assert alert_entity(ThreatClass.DATA_EXFILTRATION, victim) == "203.0.113.9"
+    assert alert_entity(ThreatClass.C2_BEACONING, victim) == "203.0.113.9"
+    assert alert_entity(ThreatClass.RECON_HORIZONTAL_SCAN, victim) == "203.0.113.9"
+
+
+def test_suppression_collapses_a_spoofed_flood_to_one_entity():
+    from threatx.detect.engine import alert_entity
+
+    entities = {
+        alert_entity(
+            ThreatClass.DDOS_SYN_FLOOD,
+            FeatureRow(
+                flow_id=f"f{i}",
+                ts_ns=i,
+                src_ip=f"198.51.{i // 256}.{i % 256}",
+                dst_ip="10.4.20.80",
+                dst_port=80,
+                protocol=6,
+                capture_mode=CaptureMode.BIDIRECTIONAL,
+                fidelity=Fidelity.FULL_PACKET,
+                values={},
+            ),
+        )
+        for i in range(5000)
+    }
+    assert entities == {"10.4.20.80"}

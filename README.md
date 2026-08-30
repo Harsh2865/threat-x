@@ -56,6 +56,21 @@ Show the enforced read-only and no-decryption policy:
 ./.venv/Scripts/python -m threatx.cli guards
 ```
 
+### The dashboard
+
+Detection writes three files beside each other — the hash-chained alert log, the
+correlated incidents, and the run's own account of itself. The dashboard reads
+them; it never talks to the detector.
+
+```bash
+./.venv/Scripts/python -m threatx.cli serve --alerts alerts/demo.jsonl
+```
+
+Binds loopback. It sits on the SOC side of Boundary B, so it has no business
+being reachable from the monitored network, and it holds no route back toward
+it. Every asset is served locally: the enclave is air-gapped, and a CDN link
+that fails on demo day is an avoidable death.
+
 ### The diode demo
 
 Terminal 1 — the enclave, listening on a receive-only socket:
@@ -113,8 +128,10 @@ threatx/
   fusion/         severity scoring, alert suppression, calibration, and
                   kill-chain incident correlation
   sink/           hash-chained JSONL, in-memory ring, ECS and CEF export
+  api/            read-only dashboard: REST, batched WebSocket push, and the
+                  static page it serves (no build step, no CDN)
   ledger/         Merkle trees, Ed25519 signing, proof-of-authority, verification
-  cli.py          threatx replay | synth | detect | train | verify | keygen
+  cli.py          threatx replay | synth | detect | serve | train | verify | keygen
 eval/             dataset construction, grouped splits, training, metrics
 diodesim/         the transmit side of a simulated data diode
 synth/            scenario YAML -> pcap + ground-truth manifest

@@ -534,7 +534,13 @@ def test_alerts_carry_every_field_the_schema_requires(attack_pcap, tmp_path):
     assert engine.ring.total > 0
     for alert in engine.ring:
         assert alert.evidence, "an alert with no evidence is not intelligence"
-        assert alert.mitre_attack is not None
+        if alert.threat_class is ThreatClass.ANOMALY_UNCLASSIFIED:
+            # ATT&CK has no technique for "strange, and we cannot say why".
+            # Mapping one anyway would invent the attribution the tier exists
+            # to avoid claiming.
+            assert alert.mitre_attack is None
+        else:
+            assert alert.mitre_attack is not None
         assert 0 <= alert.severity_score <= 1
         assert alert.provenance.record_hash
         assert alert.provenance.policy_hash

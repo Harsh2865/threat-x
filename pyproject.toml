@@ -28,7 +28,7 @@ api = ["fastapi", "uvicorn[standard]", "websockets"]
 synth = ["scapy"]
 # Phase 11 stretch
 evm = ["web3"]
-dev = ["pytest", "pytest-asyncio", "hypothesis", "ruff", "black", "mypy"]
+dev = ["pytest", "pytest-asyncio", "hypothesis", "ruff", "black", "mypy", "httpx"]
 
 [project.scripts]
 threatx = "threatx.cli:app"

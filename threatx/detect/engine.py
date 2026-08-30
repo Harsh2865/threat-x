@@ -74,6 +74,24 @@ def load_thresholds(path: str | Path | None = None) -> dict[str, Any]:
     return yaml.safe_load(p.read_text(encoding="utf-8"))
 
 
+#: Classes named for the host under attack rather than the one attacking. A
+#: spoofed flood presents a fresh source per packet, so keying its alerts on the
+#: source gives one alert per flow and defeats suppression entirely -- 79,000
+#: alerts for one flood, every one of them technically true.
+VICTIM_ORIENTED = frozenset(
+    {
+        ThreatClass.DDOS_SYN_FLOOD,
+        ThreatClass.DDOS_UDP_AMPLIFICATION,
+        ThreatClass.DDOS_SLOW_HTTP,
+    }
+)
+
+
+def alert_entity(threat_class: ThreatClass, row: FeatureRow) -> str:
+    """Who the alert is about: the target for floods, the actor otherwise."""
+    return row.dst_ip if threat_class in VICTIM_ORIENTED else row.src_ip
+
+
 @dataclass
 class EngineStats:
     alerts_emitted: int = 0
@@ -276,7 +294,7 @@ class DetectionEngine:
             hit = RuleHit(
                 threat_class=threat_class,
                 entity_type="host",
-                entity=row.src_ip,
+                entity=alert_entity(threat_class, row),
                 confidence=round(confidence, 4),
                 impact=0.5,
                 detector=self.tier1.name,

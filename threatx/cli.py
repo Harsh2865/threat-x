@@ -423,7 +423,46 @@ def detect(
     if ledger_client:
         ledger_client.close()
         out_stats["ledger"] = ledger_client.status()
+
+    # Beside the alert log rather than only on stdout: the dashboard reads the
+    # run's own account of itself, and a number printed to a terminal that has
+    # since scrolled away is not evidence of anything.
+    run_path = out.with_suffix(".run.json")
+    run_path.write_text(json.dumps(out_stats, indent=2), encoding="utf-8")
+    out_stats["run_path"] = str(run_path)
     _echo_json(out_stats)
+
+
+@app.command()
+def serve(
+    alerts: Annotated[Path, typer.Option("--alerts")] = Path("alerts/demo.jsonl"),
+    incidents: Annotated[Path | None, typer.Option("--incidents")] = None,
+    ledger_dir: Annotated[Path | None, typer.Option("--ledger-dir")] = None,
+    genesis_path: Annotated[Path, typer.Option("--genesis")] = Path("config/genesis.json"),
+    host: Annotated[str, typer.Option("--host")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port")] = 8080,
+) -> None:
+    """Serve the dashboard over a completed or in-progress detection run.
+
+    Binds loopback by default. This process sits on the SOC side of Boundary B
+    and has no business being reachable from the monitored network.
+    """
+    import uvicorn
+
+    from threatx.api.server import create_app
+
+    if not alerts.exists():
+        typer.echo(f"no alert log at {alerts} -- run `threatx detect` first", err=True)
+        raise typer.Exit(1)
+
+    app_ = create_app(
+        alerts=alerts,
+        incidents=incidents,
+        ledger_dir=ledger_dir,
+        genesis_path=genesis_path if ledger_dir else None,
+    )
+    typer.echo(f"Threat-X dashboard on http://{host}:{port}  (alerts: {alerts})")
+    uvicorn.run(app_, host=host, port=port, log_level="warning")
 
 
 class _EngineAdapter:

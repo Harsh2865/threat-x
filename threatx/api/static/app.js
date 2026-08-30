@@ -1,0 +1,446 @@
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+const el = (t, cls, text) => {
+  const n = document.createElement(t);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+const fmt = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString());
+const shortTime = (iso) => (iso ? String(iso).slice(11, 23) : "—");
+const titleCase = (s) => String(s || "").replace(/_/g, " ");
+
+let summary = { by_class: {}, by_severity: {} };
+let currentAlerts = [];
+
+async function api(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path} -> ${r.status}`);
+  return r.json();
+}
+
+/* -- tabs ---------------------------------------------------------------- */
+
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+    document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
+    tab.classList.add("active");
+    $("#" + tab.dataset.screen).classList.add("active");
+    if (tab.dataset.screen === "alerts") loadAlerts();
+    if (tab.dataset.screen === "incidents") loadIncidents();
+    if (tab.dataset.screen === "chain") loadChain();
+    if (tab.dataset.screen === "health") loadHealth();
+  });
+});
+
+/* -- live ---------------------------------------------------------------- */
+
+function renderTiles(s) {
+  const sev = s.by_severity || {};
+  const tiles = [
+    ["Alerts", fmt(s.alerts), `${fmt(s.entities)} distinct entities`],
+    ["Critical", fmt(sev.critical || 0), "highest severity band"],
+    ["High", fmt(sev.high || 0), ""],
+    ["Incidents", fmt(s.incidents), `${fmt(s.multi_stage_incidents)} multi-stage`],
+    ["Capture mode", titleCase(s.capture_mode), s.degraded ? "degraded vantage" : "full vantage"],
+    ["Suppressed", fmt((s.stats || {}).alerts_suppressed), "folded into repeats"],
+    ["p95 latency", ((s.stats || {}).latency_p95_ms ?? "—") + " ms", "detection to alert"],
+  ];
+  const box = $("#tiles");
+  box.replaceChildren();
+  for (const [k, v, n] of tiles) {
+    const t = el("div", "tile");
+    t.append(el("div", "k", k), el("div", "v", String(v)), el("div", "n", n));
+    box.append(t);
+  }
+}
+
+function barChart(target, counts) {
+  const node = $(target);
+  node.replaceChildren();
+  const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) {
+    node.append(el("div", "empty", "Nothing yet."));
+    return;
+  }
+  const max = Math.max(...entries.map((e) => e[1]));
+  for (const [name, count] of entries) {
+    const row = el("div", "bar");
+    row.append(el("div", null, titleCase(name)));
+    const track = el("div", "track");
+    const fill = el("div", "fill");
+    fill.style.width = Math.max(2, (count / max) * 100) + "%";
+    track.append(fill);
+    row.append(track, el("div", "num", fmt(count)));
+    node.append(row);
+  }
+}
+
+function applySummary(s) {
+  summary = s;
+  renderTiles(s);
+  barChart("#classChart", s.by_class);
+  barChart("#sevChart", s.by_severity);
+  $("#mode").textContent = "capture: " + titleCase(s.capture_mode);
+  fillFilter("#fClass", s.by_class);
+  fillFilter("#fSeverity", s.by_severity);
+}
+
+function fillFilter(sel, counts) {
+  const node = $(sel);
+  const keep = node.value;
+  node.replaceChildren(el("option", null, "any"));
+  node.firstChild.value = "";
+  for (const name of Object.keys(counts || {}).sort()) {
+    const o = el("option", null, titleCase(name));
+    o.value = name;
+    node.append(o);
+  }
+  node.value = keep;
+}
+
+/* -- alerts -------------------------------------------------------------- */
+
+async function loadAlerts() {
+  const q = new URLSearchParams();
+  if ($("#fClass").value) q.set("threat_class", $("#fClass").value);
+  if ($("#fSeverity").value) q.set("severity", $("#fSeverity").value);
+  if ($("#fEntity").value.trim()) q.set("entity", $("#fEntity").value.trim());
+  q.set("limit", "300");
+  currentAlerts = await api("/api/alerts?" + q.toString());
+  renderAlerts(currentAlerts);
+}
+
+function renderAlerts(rows) {
+  const body = $("#alertTable tbody");
+  body.replaceChildren();
+  $("#alertCount").textContent = `${rows.length} shown`;
+  if (!rows.length) {
+    const tr = el("tr");
+    const td = el("td", "empty", "No alerts match.");
+    td.colSpan = 7;
+    tr.append(td);
+    body.append(tr);
+    return;
+  }
+  for (const a of rows) {
+    const sev = a.severity || "low";
+    const tr = el("tr", `sev sev-${sev}`);
+    const anchored = (a.provenance || {}).ledger_status === "committed";
+    tr.append(
+      el("td", "mono", shortTime(a.detected_at)),
+      el("td", null, titleCase(a.threat_class)),
+      cell(pill(sev)),
+      el("td", "mono", (a.confidence ?? 0).toFixed(2)),
+      el("td", "mono", (a.entity || {}).value || "—"),
+      el("td", "mono", (a.detection_latency_ms ?? "—") + " ms"),
+      cell(badge(anchored ? "anchored" : (a.provenance || {}).ledger_status || "pending", anchored))
+    );
+    tr.addEventListener("click", () => showEvidence(a));
+    body.append(tr);
+  }
+}
+
+function cell(child) {
+  const td = el("td");
+  td.append(child);
+  return td;
+}
+function pill(sev) {
+  return el("span", `pill ${sev}`, sev.toUpperCase());
+}
+function badge(text, ok) {
+  return el("span", "badge" + (ok ? " anchored" : ""), text);
+}
+
+function showEvidence(a) {
+  const card = $("#evidenceCard");
+  card.hidden = false;
+  $("#evTitle").textContent =
+    `${titleCase(a.threat_class)} · ${(a.entity || {}).value} · confidence ${(a.confidence ?? 0).toFixed(2)}`;
+  const box = $("#evidence");
+  box.replaceChildren();
+
+  const ev = a.evidence || [];
+  if (!ev.length) box.append(el("div", "empty", "This alert carries no evidence features."));
+  const max = Math.max(1e-9, ...ev.map((e) => Math.abs(e.contribution || 0)));
+  for (const e of ev) {
+    const wrap = el("div", "ev");
+    const row = el("div", "row");
+    row.append(
+      el("span", "name", e.feature),
+      el(
+        "span",
+        "mono",
+        `${Number(e.value).toPrecision(4)}${e.unit ? " " + e.unit : ""}` +
+          (e.baseline === null || e.baseline === undefined
+            ? ""
+            : ` vs ${Number(e.baseline).toPrecision(4)} baseline`)
+      )
+    );
+    wrap.append(row);
+    const bar = el("div", "evbar");
+    const fill = el("span");
+    const frac = Math.abs(e.contribution || 0) / max;
+    fill.style.width = Math.max(2, frac * 50) + "%";
+    fill.style.left = (e.contribution || 0) >= 0 ? "50%" : Math.max(0, 50 - frac * 50) + "%";
+    bar.append(fill);
+    wrap.append(bar);
+    if (e.note) wrap.append(el("div", "note", e.note));
+    box.append(wrap);
+  }
+
+  const meta = el("div", "kv");
+  const prov = a.provenance || {};
+  const pairs = [
+    ["Detector", `${(a.detector || {}).name} (tier ${(a.detector || {}).tier})`],
+    ["Capture mode", titleCase(a.capture_mode) + (a.degraded ? " — degraded" : "")],
+    ["Ingest fidelity", titleCase(a.ingest_fidelity)],
+    ["Calibration", a.confidence_calibration],
+    ["Incident", a.incident_id || "—"],
+    ["Record hash", prov.record_hash || "—"],
+    ["Ledger status", prov.ledger_status || "—"],
+  ];
+  for (const [k, v] of pairs) {
+    meta.append(el("div", "k", k), el("div", "mono", String(v)));
+  }
+  box.append(meta);
+
+  const verify = el("button", null, "Verify against ledger");
+  const result = el("div");
+  verify.addEventListener("click", async () => {
+    result.replaceChildren(el("div", "hint", "Verifying…"));
+    try {
+      const r = await api(`/api/alerts/${a.alert_id}/verify`);
+      result.replaceChildren(renderVerify(r));
+    } catch (err) {
+      result.replaceChildren(el("div", "fail", String(err)));
+    }
+  });
+  box.append(el("div", null, " "), verify, result);
+}
+
+function renderVerify(r) {
+  const box = el("div", "kv");
+  for (const [k, v] of Object.entries(r)) {
+    box.append(
+      el("div", "k", titleCase(k)),
+      el("div", typeof v === "boolean" ? (v ? "ok" : "fail") : "mono", String(v))
+    );
+  }
+  return box;
+}
+
+$("#fApply").addEventListener("click", loadAlerts);
+
+/* -- incidents ----------------------------------------------------------- */
+
+function incidentCard(i) {
+  const node = el("div", "incident" + (i.multi_stage ? " multi" : ""));
+  const head = el("div", "row");
+  head.append(pill(i.severity || "low"), el("span", "mono", "  " + i.entity));
+  node.append(head);
+  const stage = el("div", "stage");
+  (i.stages || []).forEach((s, idx) => {
+    if (idx) stage.append(el("span", "arrow", "→"));
+    stage.append(el("span", "step", s));
+  });
+  node.append(stage);
+  node.append(el("div", "summary", i.summary || ""));
+  node.append(
+    el(
+      "div",
+      "hint",
+      `${i.alerts} alerts · ${(i.tactics || []).join(", ")} · ${i.incident_id}`
+    )
+  );
+  return node;
+}
+
+async function loadIncidents() {
+  const list = await api("/api/incidents");
+  const box = $("#incidentList");
+  box.replaceChildren();
+  if (!list.length) box.append(el("div", "empty", "No incidents correlated."));
+  list.forEach((i) => box.append(incidentCard(i)));
+}
+
+async function refreshLiveIncidents() {
+  try {
+    const list = await api("/api/incidents?multi_stage=true");
+    const box = $("#liveIncidents");
+    box.replaceChildren();
+    if (!list.length) {
+      box.append(el("div", "empty", "None yet. Single-stage activity is on the Incidents tab."));
+      return;
+    }
+    list.slice(0, 6).forEach((i) => box.append(incidentCard(i)));
+  } catch (e) {
+    /* the summary poll will retry */
+  }
+}
+
+/* -- entities ------------------------------------------------------------ */
+
+async function loadEntity() {
+  const ip = $("#entityInput").value.trim();
+  const box = $("#entityView");
+  if (!ip) return;
+  box.replaceChildren(el("div", "hint", "Loading…"));
+  const v = await api("/api/entities/" + encodeURIComponent(ip));
+  box.replaceChildren();
+  if (!v.alert_count) {
+    box.append(el("div", "empty", `Nothing recorded for ${ip}.`));
+    return;
+  }
+  const kv = el("div", "kv");
+  kv.append(
+    el("div", "k", "Alerts"), el("div", null, fmt(v.alert_count)),
+    el("div", "k", "First seen"), el("div", "mono", v.first_seen || "—"),
+    el("div", "k", "Last seen"), el("div", "mono", v.last_seen || "—")
+  );
+  box.append(kv);
+  box.append(el("h2", null, "Classes"));
+  const chart = el("div", "chart");
+  chart.id = "entityChart";
+  box.append(chart);
+  barChart("#entityChart", v.classes);
+  if (v.top_destinations && v.top_destinations.length) {
+    box.append(el("h2", null, "Top destinations"));
+    const dl = el("div", "chart");
+    for (const [dst, n] of v.top_destinations) {
+      const row = el("div", "bar");
+      row.append(el("div", "mono", dst), el("div"), el("div", "num", fmt(n)));
+      dl.append(row);
+    }
+    box.append(dl);
+  }
+  (v.incidents || []).forEach((i) => box.append(incidentCard(i)));
+}
+
+$("#entityGo").addEventListener("click", loadEntity);
+$("#entityInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") loadEntity();
+});
+
+/* -- chain of custody ---------------------------------------------------- */
+
+async function loadChain() {
+  const blocks = await api("/api/ledger/blocks");
+  const body = $("#blockTable tbody");
+  body.replaceChildren();
+  if (!blocks.length) {
+    const tr = el("tr");
+    const td = el("td", "empty", "No ledger. Run detection with --ledger.");
+    td.colSpan = 5;
+    tr.append(td);
+    body.append(tr);
+    return;
+  }
+  for (const b of blocks) {
+    const tr = el("tr");
+    tr.append(
+      el("td", "mono", String(b.index ?? "—")),
+      el("td", "mono", String(b.merkle_root || "").slice(0, 24) + "…"),
+      el("td", "mono", fmt((b.record_hashes || []).length || b.alert_count)),
+      el("td", "mono", fmt(Object.keys(b.signatures || {}).length)),
+      el("td", "mono", shortTime(b.committed_at))
+    );
+    body.append(tr);
+  }
+}
+
+$("#verifyChain").addEventListener("click", async () => {
+  const box = $("#chainReport");
+  box.replaceChildren(el("div", "hint", "Verifying every block, signature and Merkle root…"));
+  try {
+    box.replaceChildren(renderVerify(await api("/api/ledger/verify")));
+  } catch (e) {
+    box.replaceChildren(el("div", "fail", String(e)));
+  }
+});
+
+/* -- health -------------------------------------------------------------- */
+
+async function loadHealth() {
+  const h = await api("/api/health");
+  const box = $("#healthView");
+  box.replaceChildren();
+  const kv = el("div", "kv");
+  const anomaly = h.anomaly || {};
+  const pairs = [
+    ["Capture mode", titleCase(h.capture_mode)],
+    ["Degraded", String(h.degraded)],
+    ["Alerts held", fmt(h.alerts)],
+    ["Alerts suppressed", fmt(h.alerts_suppressed)],
+    ["Latency p50 / p95 / p99", `${h.latency_p50_ms ?? "—"} / ${h.latency_p95_ms ?? "—"} / ${h.latency_p99_ms ?? "—"} ms`],
+    ["Malformed alert lines", fmt(h.malformed_lines)],
+    ["Dashboard clients", fmt(h.clients)],
+    ["Chain head", h.chain_head || "—"],
+    ["Anomaly tier ready", String(anomaly.ready ?? "—")],
+    ["Anomaly baseline population", fmt(anomaly.population)],
+    ["Anomaly withheld over budget", fmt(anomaly.withheld_over_budget)],
+    ["Anomaly drift events", fmt(anomaly.drift_events)],
+  ];
+  for (const [k, v] of pairs) kv.append(el("div", "k", k), el("div", "mono", String(v)));
+  box.append(kv);
+
+  const disabled = h.disabled_detectors || {};
+  box.append(el("h2", null, "Detectors stood down"));
+  if (!Object.keys(disabled).length) {
+    box.append(el("div", "empty", "All detectors enabled for this capture mode and fidelity."));
+  } else {
+    const list = el("div", "kv");
+    for (const [name, reason] of Object.entries(disabled)) {
+      list.append(el("div", "k", name), el("div", null, reason));
+    }
+    box.append(list);
+  }
+}
+
+/* -- live stream --------------------------------------------------------- */
+
+function connect() {
+  const link = $("#link");
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+
+  ws.onopen = () => {
+    link.className = "chip ok";
+    link.replaceChildren(el("i", "dot"), document.createTextNode("live"));
+  };
+  ws.onclose = () => {
+    link.className = "chip bad";
+    link.replaceChildren(el("i", "dot"), document.createTextNode("reconnecting"));
+    setTimeout(connect, 2000);
+  };
+  ws.onmessage = (msg) => {
+    let payload;
+    try {
+      payload = JSON.parse(msg.data);
+    } catch {
+      return;
+    }
+    const events = payload.type === "batch" ? payload.events : [payload];
+    let touched = false;
+    for (const ev of events) {
+      if (ev.type === "summary") {
+        applySummary(ev.data);
+        touched = true;
+      }
+    }
+    if (touched) refreshLiveIncidents();
+  };
+}
+
+(async function boot() {
+  try {
+    applySummary(await api("/api/summary"));
+    await refreshLiveIncidents();
+  } catch (e) {
+    console.error(e);
+  }
+  connect();
+})();

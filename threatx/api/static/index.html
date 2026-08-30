@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threat-X</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">Threat&#8209;X<span class="sub">unidirectional traffic monitor</span></div>
+  <div class="right">
+    <span class="chip" id="mode">capture: &mdash;</span>
+    <span class="chip" id="link"><i class="dot"></i>connecting</span>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-screen="live" role="tab">Live</button>
+  <button class="tab" data-screen="alerts" role="tab">Alerts</button>
+  <button class="tab" data-screen="incidents" role="tab">Incidents</button>
+  <button class="tab" data-screen="entities" role="tab">Entities</button>
+  <button class="tab" data-screen="chain" role="tab">Chain of custody</button>
+  <button class="tab" data-screen="health" role="tab">Pipeline health</button>
+</nav>
+
+<main>
+  <section id="live" class="screen active">
+    <div class="tiles" id="tiles"></div>
+    <div class="split">
+      <div class="card">
+        <h2>Alerts by class</h2>
+        <div id="classChart" class="chart"></div>
+      </div>
+      <div class="card">
+        <h2>Severity mix</h2>
+        <div id="sevChart" class="chart"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Multi-stage incidents</h2>
+      <p class="hint">A host that only scanned is noise. A host that scanned and
+      then called home is the thing worth waking someone for.</p>
+      <div id="liveIncidents"></div>
+    </div>
+  </section>
+
+  <section id="alerts" class="screen">
+    <div class="card">
+      <div class="filters">
+        <label>Class <select id="fClass"><option value="">any</option></select></label>
+        <label>Severity <select id="fSeverity"><option value="">any</option></select></label>
+        <label>Entity <input id="fEntity" placeholder="10.4.19.32" spellcheck="false"></label>
+        <button id="fApply">Apply</button>
+        <span class="hint" id="alertCount"></span>
+      </div>
+      <div class="tablewrap">
+        <table id="alertTable">
+          <thead><tr>
+            <th>Time</th><th>Class</th><th>Severity</th><th>Conf</th>
+            <th>Entity</th><th>Latency</th><th>Ledger</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card" id="evidenceCard" hidden>
+      <h2>Evidence <span class="hint" id="evTitle"></span></h2>
+      <div id="evidence"></div>
+    </div>
+  </section>
+
+  <section id="incidents" class="screen">
+    <div class="card">
+      <h2>Correlated incidents</h2>
+      <p class="hint">Grouped by entity, ordered along the kill chain. Stages come
+      from the MITRE tactic each class maps to.</p>
+      <div id="incidentList"></div>
+    </div>
+  </section>
+
+  <section id="entities" class="screen">
+    <div class="card">
+      <label>Host <input id="entityInput" placeholder="10.4.19.32" spellcheck="false"></label>
+      <button id="entityGo">Look up</button>
+      <div id="entityView"></div>
+    </div>
+  </section>
+
+  <section id="chain" class="screen">
+    <div class="card">
+      <h2>Evidence ledger</h2>
+      <button id="verifyChain">Verify whole chain</button>
+      <div id="chainReport"></div>
+      <div class="tablewrap">
+        <table id="blockTable">
+          <thead><tr><th>#</th><th>Merkle root</th><th>Alerts</th><th>Signers</th><th>Committed</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="health" class="screen">
+    <div class="card">
+      <h2>Pipeline health</h2>
+      <div id="healthView"></div>
+    </div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
