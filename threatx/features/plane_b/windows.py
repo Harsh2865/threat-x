@@ -74,6 +74,7 @@ class SlidingCardinality:
         "_bucket_start_ns",
         "p",
         "_union",
+        "_dirty",
     )
 
     def __init__(self, window_s: float, buckets: int = 6, p: int = 12) -> None:
@@ -87,6 +88,7 @@ class SlidingCardinality:
         # Running union of the live buckets. Adds fold in directly; only an
         # expiring bucket forces a rebuild, because a union cannot be undone.
         self._union = HyperLogLog(p)
+        self._dirty = False
 
     def _rebuild_union(self) -> None:
         union = HyperLogLog(self.p)
@@ -106,11 +108,14 @@ class SlidingCardinality:
             self._hlls = [HyperLogLog(self.p) for _ in range(self.buckets)]
             self._index = 0
             self._union = HyperLogLog(self.p)
+            self._dirty = False
         else:
             for _ in range(steps):
                 self._index = (self._index + 1) % self.buckets
                 self._hlls[self._index].clear()
-            self._rebuild_union()
+            # An expiring bucket cannot be subtracted from the union, so the
+            # rebuild is deferred until an estimate is actually wanted.
+            self._dirty = True
         self._bucket_start_ns += steps * self._bucket_ns
 
     def add(self, now_ns: int, key: bytes) -> None:
@@ -120,6 +125,9 @@ class SlidingCardinality:
 
     def estimate(self, now_ns: int) -> float:
         self._advance(now_ns)
+        if self._dirty:
+            self._rebuild_union()
+            self._dirty = False
         return self._union.estimate()
 
 

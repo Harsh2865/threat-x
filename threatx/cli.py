@@ -325,6 +325,7 @@ def detect(
     capture_mode: Annotated[str | None, typer.Option("--capture-mode")] = None,
     speed: Annotated[float, typer.Option("--speed")] = 0.0,
     show: Annotated[int, typer.Option("--show", help="print the first N alerts")] = 12,
+    incidents_out: Annotated[Path | None, typer.Option("--incidents")] = None,
     ledger: Annotated[bool, typer.Option("--ledger/--no-ledger")] = False,
     ledger_dir: Annotated[Path, typer.Option("--ledger-dir")] = Path("ledger"),
     keys_dir: Annotated[Path, typer.Option("--keys-dir")] = Path("keys"),
@@ -332,6 +333,7 @@ def detect(
 ) -> None:
     """Replay a capture and emit scored, hash-chained alerts."""
     from threatx.detect.engine import DetectionEngine
+    from threatx.fusion.incidents import STAGE_NAMES
     from threatx.ingest.pcap import capture_sha256
     from threatx.ingest.pcap_replay import PcapReplaySource
     from threatx.pipeline import Pipeline
@@ -380,10 +382,37 @@ def detect(
                 shown += 1
                 typer.echo(_format_alert(alert))
 
+    incident_path = incidents_out or out.with_suffix(".incidents.jsonl")
+    correlated = sorted(
+        engine.incidents.all_incidents(),
+        key=lambda i: (-len(i.stages), -i.severity_score),
+    )
+    incident_path.parent.mkdir(parents=True, exist_ok=True)
+    with incident_path.open("w", encoding="utf-8") as fh:
+        for incident in correlated:
+            fh.write(json.dumps(incident.to_dict(), separators=(",", ":")) + "\n")
+
+    # The multi-stage ones are the point of this tier: a host that only scanned
+    # is noise an analyst already has, a host that scanned and then called home
+    # is the thing they were looking for.
+    staged = [i for i in correlated if i.is_multi_stage]
+    if staged:
+        typer.echo("")
+        typer.echo(f"  {len(staged)} multi-stage incident(s):")
+        for incident in staged[: show or 5]:
+            typer.echo(
+                f"    [{incident.severity.value.upper():8s}] {incident.incident_id}  "
+                f"{len(incident.alert_ids)} alerts  "
+                f"{' -> '.join(STAGE_NAMES[s] for s in incident.stages)}"
+            )
+            typer.echo(f"      {incident.summary()}")
+
     out_stats = engine.stats.to_dict()
     out_stats.update(
         {
             "alerts_path": str(out),
+            "incidents_path": str(incident_path),
+            "anomaly": engine.anomaly.stats(),
             "by_class": engine.ring.by_class(),
             "by_severity": engine.ring.by_severity(),
             "capture_mode": cfg.capture.mode.value,

@@ -12,6 +12,7 @@ is missing or refuses to load.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -40,6 +41,10 @@ class RuleHit:
     evidence: list = field(default_factory=list)
     impact: float = 0.0
     detector: str = "tier0"
+    #: Explanation deferred until the alert survives suppression. SHAP costs
+    #: milliseconds per row, and most scored rows are folded into an existing
+    #: alert rather than emitted, so explaining them all is almost all waste.
+    deferred_evidence: Callable[[], list] | None = None
 
 
 class VolumetricRules(DetectorBase):

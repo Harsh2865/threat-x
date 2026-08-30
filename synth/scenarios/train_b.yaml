@@ -6,13 +6,13 @@ seed: 202
 duration_s: 420
 
 background:
-  enabled: [web, ntp, modbus, telemetry, updates, cdn]
+  enabled: [web, ntp, modbus, telemetry, updates, backup, cdn]
   clients: 10
   ntp_clients: 4
   modbus_pollers: 3
   telemetry_agents: 5
   update_checkers: 3
-  backup_hosts: 0
+  backup_hosts: 2
   cdn_clients: 4
 
 episodes:

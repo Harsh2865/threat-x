@@ -100,12 +100,14 @@ class EntityTracker:
         entropy_topk: int = 1024,
         ewma_alpha: float = 0.05,
         warmup_samples: int = 30,
+        idle_windows_before_drop: int = 30,
     ) -> None:
         self.window = TumblingWindow(window_s)
         self.window_s = window_s
         self.source_capacity = source_capacity
         self.victim_capacity = victim_capacity
         self.entropy_topk = entropy_topk
+        self.idle_windows_before_drop = idle_windows_before_drop
         self._sources: OrderedDict[str, SourceState] = OrderedDict()
         self._victims: OrderedDict[str, _VictimAccumulator] = OrderedDict()
         self.egress_baseline = BaselineTable(ewma_alpha, warmup_samples)
@@ -136,10 +138,20 @@ class EntityTracker:
 
     def _close_windows(self, now_ns: int) -> list[VictimFeatures]:
         out: list[VictimFeatures] = []
+        idle: list[str] = []
         for ip, acc in self._victims.items():
             if acc.packets:
                 out.append(acc.snapshot(ip, now_ns, self.window_s))
-            acc.reset()
+                acc.reset()
+                acc.idle_windows = 0
+            else:
+                # Resetting an already-empty accumulator allocates a fresh
+                # sketch for nothing, once per second per destination ever seen.
+                acc.idle_windows += 1
+                if acc.idle_windows > self.idle_windows_before_drop:
+                    idle.append(ip)
+        for ip in idle:
+            del self._victims[ip]
         return out
 
     def flush_windows(self, now_ns: int) -> list[VictimFeatures]:
@@ -232,10 +244,12 @@ class _VictimAccumulator:
         "ttl_min",
         "ttl_max",
         "_ttl_seen",
+        "idle_windows",
     )
 
     def __init__(self, entropy_topk: int) -> None:
         self.entropy = WindowedEntropy(entropy_topk)
+        self.idle_windows = 0
         self.reset()
 
     def reset(self) -> None:

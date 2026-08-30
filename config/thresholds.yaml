@@ -95,3 +95,17 @@ encrypted_c2:
   max_cipher_count: 12
   base_confidence: 0.78
   max_confidence: 0.92
+
+anomaly_unclassified:
+  trees: 25
+  height: 8
+  window_size: 250
+  warmup_samples: 2000            # no opinion until the baseline means something
+  score_window: 4000
+  quantile: 0.999                 # a percentile of its own distribution, since
+  min_score: 0.85                 # Half-Space Trees put normal traffic near 0.7
+  max_alerts_per_hour: 6          # a percentile flags a fixed fraction of all
+                                  # traffic, so without a budget the count
+                                  # measures volume rather than strangeness
+  base_confidence: 0.45           # an unnamed anomaly is a lead, not a verdict
+  max_confidence: 0.70

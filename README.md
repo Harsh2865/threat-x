@@ -108,8 +108,10 @@ threatx/
   config.py       one YAML file, no magic numbers, unknown key = hard error
   features/       plane A per-flow vectors, plane B entity sketches,
                   plane C protocol metadata (DNS, TLS ClientHello)
-  detect/         Tier-0 streaming rules, detector gating, the engine
-  fusion/         severity scoring and alert suppression
+  detect/         Tier-0 streaming rules and specialists, Tier-1 gradient
+                  boosting with tree SHAP, Tier-2 Half-Space Trees, the engine
+  fusion/         severity scoring, alert suppression, calibration, and
+                  kill-chain incident correlation
   sink/           hash-chained JSONL, in-memory ring, ECS and CEF export
   ledger/         Merkle trees, Ed25519 signing, proof-of-authority, verification
   cli.py          threatx replay | synth | detect | train | verify | keygen
@@ -133,6 +135,21 @@ get full validation and JSON Schema export. Contract stability is still enforced
 **A hand-rolled parser instead of dpkt.** dpkt materialises payload objects per
 layer, which would make "the enclave never held the payload" unprovable. Here,
 payload is reached exactly once, through the budget guard.
+
+**Three tiers, and each one is allowed to say nothing.** Tier-0 rules catch what
+is definitional (a SYN flood is a SYN flood). Tier-1 gradient boosting handles
+what needs a learned boundary, and every alert it raises carries the tree-SHAP
+features that produced it. Tier-2 Half-Space Trees exist for the attack nobody
+trained on, and are the only tier that may say "this is strange" without naming
+a class. Tier-2 learns only from flows the other tiers did not flag — learning
+from everything teaches it that an attack in progress is normal.
+
+**The anomaly tier runs on an alert budget.** Flagging the top 0.1% of anything
+means the alert count tracks traffic volume rather than strangeness: on a busy
+link that is thousands of technically-correct, individually-useless alerts an
+hour. The tier caps itself per rolling hour and reports what it withheld. A cap
+rather than a displacement, because an alert that has been written and
+hash-chained cannot be retracted to make room for a better one.
 
 **Wall-clock-accurate replay by default.** Replaying a pcap as fast as it reads
 collapses every inter-arrival gap and silently destroys every timing feature.
