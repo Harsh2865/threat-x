@@ -20,21 +20,43 @@ intelligence.
 
 ---
 
-## Measured so far
+## Measured
 
-Single core, Python 3.13, unpaced replay, no sharding yet (sharding lands in
-Phase 10). Numbers produced by the commands below, not estimated:
+Windows 11, Python 3.13.15, 16 logical cores, `data/benign_600.pcap`
+(119,115 packets over 599 s, **mean 895 B**), bidirectional capture at full
+packet fidelity. Produced by `make bench`, not estimated:
 
-| Path | Measured | Conditions |
-|---|---|---|
-| Ingest + parse | **152,000 packets/sec** | 200k packets, 578 B mean |
-| End to end (parse → flow assembly → records) | **64,700 packets/sec ≈ 407 Mbps** | 785 B mean packet, 100 packets/flow |
-| End to end, worst case | **30,100 packets/sec** | pathological: 199,896 flows from 200,000 packets |
-| Packet drop rate | **0.00 %** | reported on every run, never hidden |
+| Stage | Measured | Includes | CPU |
+|---|---|---|---|
+| Ingest + parse | **184,000 pkt/s ≈ 1,320 Mbps** | pcap read, encapsulation decode, header parse | 0.94 |
+| Flow assembly | **93,000 pkt/s ≈ 666 Mbps** | the above, plus canonical keying and per-flow accumulators | 1.00 |
+| **End to end, detecting** | **7,300 pkt/s ≈ 52 Mbps** | the above, plus feature planes and every detector tier | 14.8 |
+| **Sustained under paced load** | **5,861 pkt/s ≈ 42 Mbps** | full detection, replay ramped until it stopped keeping up | — |
 
-The brief requires us to *state and demonstrate* a throughput target
-(constraint (d)). These are honest preliminary readings; the ramp-to-drop-knee
-bench harness that produces the headline number arrives in Phase 10.
+Read that table downwards, not across. Parsing is an order of magnitude cheaper
+than detecting, so the parse figure is the one worth quoting only if you say
+what it excludes. The number that describes the system is the last one.
+
+**Every rate names the packet size it assumed.** Mbps derived from a packet rate
+without stating the mean packet size is the oldest trick in networking
+benchmarks, and constraint (d) asks us to demonstrate a target rather than
+assert one.
+
+**"CPU" is cores' worth of CPU time per wall-clock second, not a percentage.**
+Detection sits near 15 because LightGBM, river and NumPy each thread internally.
+So this is a 16-core figure, not a single-core one, and it will not divide
+evenly onto smaller hardware.
+
+**The sustained figure is a lag knee, not a drop knee.** Replaying from a file,
+the pipeline never loses a packet when it falls behind — the reader simply
+waits — so saturation shows up as growing replay lag instead of loss. On a live
+tap the same point is where the ring buffer starts dropping. Quoting a
+lag-derived rate as drop-free would be the same dishonesty as hiding the packet
+size.
+
+```bash
+make bench
+```
 
 ## Quick start
 

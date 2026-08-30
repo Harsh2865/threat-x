@@ -5,7 +5,7 @@
 PY := ./.venv/Scripts/python
 PCAP := data/demo.pcap
 
-.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema clean
+.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema bench serve clean
 
 setup:
 	python -m venv .venv
@@ -52,3 +52,11 @@ schema:
 clean:
 	rm -rf .pytest_cache .ruff_cache .mypy_cache
 	find . -name __pycache__ -type d -exec rm -rf {} +
+
+# Requirement (d): measured throughput and latency, stage by stage, on a
+# capture long enough for the ramp to mean something.
+bench:
+	$(PY) -m bench.bench --pcap data/benign_600.pcap --speeds 1,5,10,25,50,100 --ramp-seconds 12
+
+serve:
+	$(PY) -m threatx.cli serve --alerts alerts/demo.jsonl
