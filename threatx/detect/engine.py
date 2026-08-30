@@ -1,0 +1,252 @@
+"""Wires features to detectors to scored, deduplicated, hash-chained alerts.
+
+Detection latency is measured from the first observation in the evidence window
+to the moment the alert exists, not from whenever it was convenient to start the
+clock. That definition is written down here and in the docs so the number cannot
+quietly become an easier one.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import yaml
+
+from threatx import FEATURE_EXTRACTOR_VERSION
+from threatx.config import Config
+from threatx.contracts.alert import (
+    Alert,
+    DetectorRef,
+    Entity,
+    FiveTuple,
+    MitreRef,
+    Provenance,
+    Window,
+)
+from threatx.contracts.enums import BaselineState, CaptureMode, Fidelity, LedgerStatus
+from threatx.detect.tier0_rules import MITRE, RuleHit, SourceRules, VolumetricRules
+from threatx.features.extractor import FeatureExtractor, FeatureRow
+from threatx.fusion.dedupe import Suppressor
+from threatx.fusion.severity import SeverityScorer
+from threatx.sink.jsonl import AlertSink
+from threatx.sink.ring import AlertRing
+
+NS = 1_000_000_000
+DEFAULT_THRESHOLDS = Path("config/thresholds.yaml")
+
+
+def load_thresholds(path: str | Path | None = None) -> dict[str, Any]:
+    p = Path(path) if path else DEFAULT_THRESHOLDS
+    if not p.exists():
+        raise FileNotFoundError(f"threshold file not found: {p}")
+    return yaml.safe_load(p.read_text(encoding="utf-8"))
+
+
+@dataclass
+class EngineStats:
+    alerts_emitted: int = 0
+    alerts_suppressed: int = 0
+    escalations: int = 0
+    rules_fired: int = 0
+    latency_ms: list[int] = field(default_factory=list)
+    disabled_detectors: dict[str, str] = field(default_factory=dict)
+
+    def percentile(self, p: float) -> float:
+        if not self.latency_ms:
+            return 0.0
+        ordered = sorted(self.latency_ms)
+        idx = min(len(ordered) - 1, int(p / 100 * len(ordered)))
+        return float(ordered[idx])
+
+    def to_dict(self) -> dict:
+        return {
+            "alerts_emitted": self.alerts_emitted,
+            "alerts_suppressed": self.alerts_suppressed,
+            "escalations": self.escalations,
+            "rules_fired": self.rules_fired,
+            "latency_p50_ms": self.percentile(50),
+            "latency_p95_ms": self.percentile(95),
+            "latency_p99_ms": self.percentile(99),
+            "disabled_detectors": self.disabled_detectors,
+        }
+
+
+class DetectionEngine:
+    def __init__(
+        self,
+        config: Config,
+        thresholds: dict[str, Any] | None = None,
+        sink: AlertSink | None = None,
+        capture_sha256: str | None = None,
+    ) -> None:
+        self.config = config
+        self.thresholds = thresholds if thresholds is not None else load_thresholds()
+        self.extractor = FeatureExtractor(config)
+        self.scorer = SeverityScorer(config.site, config.fusion.severity)
+        self.suppressor = Suppressor(
+            window_s=config.fusion.dedupe_window_s,
+            escalation_delta=config.fusion.escalation_delta,
+        )
+        self.ring = AlertRing(config.sink.ring_size)
+        self.sink = sink
+        self.stats = EngineStats()
+        self.capture_sha256 = capture_sha256
+        self.policy_hash = config.policy_hash()
+
+        self.volumetric = VolumetricRules(self.thresholds)
+        self.source_rules = SourceRules(self.thresholds)
+        self._detectors = [self.volumetric, self.source_rules]
+        for det in self._detectors:
+            reason = det.disabled_reason(config.capture.mode, config.capture.fidelity)
+            if reason:
+                self.stats.disabled_detectors[det.name] = reason
+
+        # Egress-only capture cannot see a victim's inbound traffic, and every
+        # bidirectional feature is unavailable, so alerts say so rather than
+        # implying a confidence the vantage cannot support.
+        self.degraded = config.capture.mode is not CaptureMode.BIDIRECTIONAL
+        self.degraded_reason = (
+            None
+            if not self.degraded
+            else f"capture mode {config.capture.mode.value}: reverse direction not observed"
+        )
+
+    # -- ingestion ----------------------------------------------------------
+
+    def observe(self, obs: Any) -> list[Alert]:
+        """Per packet. Volumetric rules fire here, on one-second windows."""
+        alerts: list[Alert] = []
+        for window in self.extractor.observe(obs):
+            if not self.volumetric.enabled_for(
+                self.config.capture.mode, self.config.capture.fidelity
+            ):
+                continue
+            window_start_ns = window.ts_ns - int(window.window_s * NS)
+            for hit in self.volumetric.evaluate(window):
+                self.stats.rules_fired += 1
+                alert = self._build(hit, window.ts_ns, window_start_ns, None)
+                if alert is not None:
+                    alerts.append(alert)
+        return alerts
+
+    def on_flow(self, rec: Any) -> tuple[FeatureRow, list[Alert]]:
+        """Per flow record. Source-side rules fire here."""
+        row = self.extractor.on_flow(rec)
+        alerts: list[Alert] = []
+        if self.source_rules.enabled_for(self.config.capture.mode, self.config.capture.fidelity):
+            bytes_per_flow = row.get("bytes_total", 0.0)
+            for hit in self.source_rules.evaluate(
+                row.source, row.get("flow_age_s", 0.0), bytes_per_flow
+            ):
+                self.stats.rules_fired += 1
+                # The evidence is this window, so latency is measured from the
+                # window start. Measuring from flow start would report the age
+                # of a long-lived connection as detection latency.
+                alert = self._build(hit, rec.last_seen_ns, rec.first_seen_ns, row)
+                if alert is not None:
+                    alerts.append(alert)
+        return row, alerts
+
+    def flush(self, now_ns: int) -> list[Alert]:
+        alerts: list[Alert] = []
+        for window in self.extractor.entities.flush_windows(now_ns):
+            for hit in self.volumetric.evaluate(window):
+                self.stats.rules_fired += 1
+                alert = self._build(
+                    hit, window.ts_ns, window.ts_ns - int(window.window_s * NS), None
+                )
+                if alert is not None:
+                    alerts.append(alert)
+        return alerts
+
+    # -- alert construction -------------------------------------------------
+
+    def _build(
+        self, hit: RuleHit, now_ns: int, evidence_start_ns: int, row: FeatureRow | None
+    ) -> Alert | None:
+        severity, score = self.scorer.score(
+            hit.threat_class,
+            hit.confidence,
+            hit.impact,
+            hit.entity,
+            degraded=self.degraded,
+        )
+        key = (hit.entity, hit.threat_class.value, self.config.capture.mode.value)
+        emit, repeat = self.suppressor.admit(key, now_ns, score)
+        if not emit:
+            self.stats.alerts_suppressed += 1
+            return None
+
+        tactic, technique = MITRE.get(hit.threat_class, ("", ""))
+        wall = time.time()
+        # Latency is measured from the first observation that contributes to the
+        # evidence, which is the honest definition and the least flattering one.
+        latency_ms = max(0, int((now_ns - evidence_start_ns) / 1_000_000))
+
+        alert = Alert(
+            alert_id=uuid4(),
+            detected_at=_utc(wall),
+            observed_window=Window(start=_utc(wall - latency_ms / 1000), end=_utc(wall)),
+            capture_relative_ns=now_ns,
+            flow_id=row.flow_id if row else None,
+            five_tuple=(
+                FiveTuple(
+                    src_ip=row.src_ip,
+                    src_port=None,
+                    dst_ip=row.dst_ip,
+                    dst_port=row.dst_port,
+                    protocol=row.protocol,
+                )
+                if row
+                else None
+            ),
+            entity=Entity(type=hit.entity_type, value=hit.entity),
+            vantage=self.config.capture.vantage,
+            threat_class=hit.threat_class,
+            severity=severity,
+            severity_score=score,
+            confidence=hit.confidence,
+            confidence_calibration="uncalibrated_rule",
+            detector=DetectorRef(name=hit.detector, version="0.1.0", tier=0),
+            feature_extractor_version=FEATURE_EXTRACTOR_VERSION,
+            evidence=hit.evidence,
+            mitre_attack=MitreRef(tactic=tactic, technique=technique) if tactic else None,
+            capture_mode=self.config.capture.mode,
+            degraded=self.degraded,
+            degraded_reason=self.degraded_reason,
+            ingest_fidelity=self.config.capture.fidelity,
+            observed_directions=None,
+            baselines_state=(
+                BaselineState.READY
+                if row is None or row.source is None or row.source.baseline_ready
+                else BaselineState.WARMING
+            ),
+            detection_latency_ms=latency_ms,
+            repeat_count=repeat,
+            provenance=Provenance(
+                capture_sha256=self.capture_sha256,
+                policy_hash=self.policy_hash,
+                ledger_status=LedgerStatus.PENDING,
+            ),
+        )
+        if self.sink is not None:
+            self.sink.write(alert)
+        self.ring.add(alert)
+        self.stats.alerts_emitted += 1
+        self.stats.escalations = self.suppressor.escalations
+        self.stats.latency_ms.append(latency_ms)
+        return alert
+
+
+def _utc(epoch_s: float):
+    from datetime import UTC, datetime
+
+    return datetime.fromtimestamp(epoch_s, tz=UTC)
+
+
+def default_fidelity(config: Config) -> Fidelity:
+    return config.capture.fidelity

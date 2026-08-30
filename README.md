@@ -10,10 +10,11 @@ classifies and scores cyber threats from that one-way stream alone — no probes
 no handshakes, no payload decryption, no path back — and publishes tamper-evident
 intelligence.
 
-> **Status: Phase 3 of 11 complete.** Ingest, decapsulation, the simulated data
+> **Status: Phase 4 of 11 complete.** Ingest, decapsulation, the simulated data
 > diode, flow assembly and the constraint guards are built and tested, along with
-> the labelled traffic synthesiser and all three feature planes. Detection, the
-> evidence ledger and the dashboard follow — see
+> the labelled traffic synthesiser, all three feature planes and the Tier-0 rule
+> detectors with a hash-chained alert log. The model tiers, the evidence ledger
+> and the dashboard follow — see
 > [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md).
 
 ---
@@ -82,6 +83,10 @@ sequence gaps rather than assumed to be zero.
 | (d) Defined throughput target | Measured and reported on every run, drops included | table above; Phase 10 bench harness |
 | (e) Standardised alert schema | Alert v2.0.0, JSON Schema exported and diffed in CI | `tests/test_contracts.py` |
 
+Tier-0 detection currently produces **0 false positives** across ten minutes of
+benign traffic that deliberately includes the hard negatives — NTP and Modbus
+poll loops, telemetry heartbeats, nightly backups and CDN churn.
+
 Full argument: [`docs/NO_RETURN_PATH.md`](docs/NO_RETURN_PATH.md).
 
 ## What exists now
@@ -98,7 +103,10 @@ threatx/
   config.py       one YAML file, no magic numbers, unknown key = hard error
   features/       plane A per-flow vectors, plane B entity sketches,
                   plane C protocol metadata (DNS, TLS ClientHello)
-  cli.py          threatx replay | synth | extract | diode-listen | guards
+  detect/         Tier-0 streaming rules, detector gating, the engine
+  fusion/         severity scoring and alert suppression
+  sink/           hash-chained JSONL, in-memory ring, ECS and CEF export
+  cli.py          threatx replay | synth | extract | detect | verify | guards
 diodesim/         the transmit side of a simulated data diode
 synth/            scenario YAML -> pcap + ground-truth manifest
 ```
@@ -130,7 +138,7 @@ number produced that way can never be mistaken for a live-rate claim.
 ./.venv/Scripts/python -m pytest tests/ -q
 ```
 
-166 tests. The four that matter most are the constraint tests in the table above:
+202 tests. The four that matter most are the constraint tests in the table above:
 they are the difference between claiming compliance and demonstrating it.
 
 ## Documentation

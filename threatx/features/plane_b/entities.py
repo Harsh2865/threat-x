@@ -65,6 +65,7 @@ class SourceFeatures:
     unanswered_flow_frac: float
     bytes_out_60s: float
     bytes_in_60s: float
+    mean_bytes_per_flow: float
     out_in_ratio: float | None
     concurrent_long_flows: float
     egress_zscore: float
@@ -178,7 +179,7 @@ class EntityTracker:
             st.one_packet_flows_60.add(now, 1.0)
         if rev.packets == 0:
             st.unanswered_60.add(now, 1.0)
-        if rec.duration_ns > 30 * NS:
+        if rec.flow_age_ns > 30 * NS:
             st.long_flows_60.add(now, 1.0)
         st.dst_asns_600.add(
             now, dst_bytes[: dst_bytes.rfind(b".")] if b"." in dst_bytes else dst_bytes
@@ -207,6 +208,7 @@ class EntityTracker:
             unanswered_flow_frac=st.unanswered_60.total(now) / max(flows, 1.0),
             bytes_out_60s=bytes_out,
             bytes_in_60s=bytes_in,
+            mean_bytes_per_flow=bytes_out / max(flows, 1.0),
             out_in_ratio=(bytes_out / bytes_in) if bytes_in > 0 else None,
             concurrent_long_flows=st.long_flows_60.total(now),
             egress_zscore=egress_z,

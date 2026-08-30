@@ -164,7 +164,7 @@ def test_canonical_json_rejects_non_finite_floats():
 
 def test_field_fingerprints_are_stable_and_versioned():
     """CI diffs these; a change without a version bump fails."""
-    assert CONTRACTS_VERSION == "1.0.0"
+    assert CONTRACTS_VERSION == "1.1.0"
     assert "ts_ns" in obs_fp()
     assert "payload_slice" in obs_fp()
     assert set(flow_fp()) == {"FlowKey", "DirectionStats", "FlowRecord"}

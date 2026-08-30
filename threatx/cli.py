@@ -318,6 +318,99 @@ def extract(
 
 
 @app.command()
+def detect(
+    pcap: Annotated[Path, typer.Option("--pcap")],
+    out: Annotated[Path, typer.Option("--out")] = Path("alerts/alerts.jsonl"),
+    config_path: Annotated[Path | None, typer.Option("--config", "-c")] = None,
+    capture_mode: Annotated[str | None, typer.Option("--capture-mode")] = None,
+    speed: Annotated[float, typer.Option("--speed")] = 0.0,
+    show: Annotated[int, typer.Option("--show", help="print the first N alerts")] = 12,
+) -> None:
+    """Replay a capture and emit scored, hash-chained alerts."""
+    from threatx.detect.engine import DetectionEngine
+    from threatx.ingest.pcap import capture_sha256
+    from threatx.ingest.pcap_replay import PcapReplaySource
+    from threatx.pipeline import Pipeline
+    from threatx.sink.jsonl import AlertSink
+
+    cfg = load_config(config_path)
+    if capture_mode:
+        cfg.capture.mode = CaptureMode(capture_mode)
+
+    source = PcapReplaySource(
+        path=pcap,
+        pace=speed > 0,
+        speed=speed or 1.0,
+        vantage=cfg.capture.vantage,
+        fidelity=cfg.capture.fidelity,
+    )
+    shown = 0
+    with AlertSink(out) as sink:
+        engine = DetectionEngine(cfg, sink=sink, capture_sha256=capture_sha256(pcap))
+        # The engine observes packets through the pipeline, and flow records here.
+        with Pipeline(cfg, source, install_guards=False, extractor=_EngineAdapter(engine)) as pipe:
+            for rec in pipe.records():
+                _row, alerts = engine.on_flow(rec)
+                for alert in alerts:
+                    if shown < show:
+                        shown += 1
+                        typer.echo(_format_alert(alert))
+        for alert in engine.flush(pipe.stats.observations and rec.last_seen_ns or 0):
+            if shown < show:
+                shown += 1
+                typer.echo(_format_alert(alert))
+
+    out_stats = engine.stats.to_dict()
+    out_stats.update(
+        {
+            "alerts_path": str(out),
+            "by_class": engine.ring.by_class(),
+            "by_severity": engine.ring.by_severity(),
+            "capture_mode": cfg.capture.mode.value,
+            "degraded": engine.degraded,
+            "chain_head": sink.prev_hash,
+        }
+    )
+    _echo_json(out_stats)
+
+
+class _EngineAdapter:
+    """Lets the pipeline drive the engine's per-packet path."""
+
+    def __init__(self, engine: object) -> None:
+        self.engine = engine
+        self.alerts: list = []
+
+    def observe(self, obs: object) -> list:
+        self.alerts.extend(self.engine.observe(obs))
+        return []
+
+
+def _format_alert(alert: object) -> str:
+    top = alert.evidence[0] if alert.evidence else None
+    detail = f"{top.feature}={top.value:g} vs {top.baseline:g}" if top else ""
+    return (
+        f"  [{alert.severity.value.upper():8s}] {alert.threat_class.value:24s} "
+        f"{alert.entity.value:16s} conf={alert.confidence:.2f} "
+        f"score={alert.severity_score:.2f} lat={alert.detection_latency_ms}ms  {detail}"
+    )
+
+
+@app.command()
+def verify(
+    chain: Annotated[Path, typer.Option("--chain")] = Path("alerts/alerts.jsonl"),
+) -> None:
+    """Verify the alert log's hash chain."""
+    from threatx.sink.jsonl import verify_chain
+
+    result = verify_chain(chain)
+    _echo_json(result.to_dict())
+    if not result.ok:
+        raise typer.Exit(code=1)
+    typer.secho(f"chain intact over {result.records} records", fg=typer.colors.GREEN)
+
+
+@app.command()
 def synth(
     scenario: Annotated[Path, typer.Option("--scenario", "-s")],
     out: Annotated[Path, typer.Option("--out")] = Path("data/synth.pcap"),

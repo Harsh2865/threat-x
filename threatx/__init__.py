@@ -11,7 +11,7 @@ __version__ = "0.1.0"
 
 #: Bumped whenever anything in threatx.contracts changes shape. CI diffs the
 #: exported schemas against this.
-CONTRACTS_VERSION = "1.0.0"
+CONTRACTS_VERSION = "1.1.0"
 
 #: Stamped into every alert so a verdict can be tied to the exact extractor.
 FEATURE_EXTRACTOR_VERSION = "0.1.0"

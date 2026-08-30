@@ -156,6 +156,13 @@ def _register() -> tuple[str, ...]:
         ]
     names += [
         _spec(
+            "flow_age_s",
+            "float",
+            "how long the flow has been open across all windows",
+            "s",
+            min_fidelity=Fidelity.FLOW_RECORD,
+        ),
+        _spec(
             "duration_s",
             "float",
             "length of this flow window",
@@ -297,6 +304,7 @@ def flow_features(rec: FlowRecord) -> dict[str, float]:
 
     duration = rec.duration_ns / NS
     out["duration_s"] = duration
+    out["flow_age_s"] = rec.flow_age_ns / NS
     out["packets"] = rec.packets
     out["bytes_total"] = rec.bytes_total
     out["bytes_per_s"] = rec.bytes_total / duration if duration > 0 else 0.0

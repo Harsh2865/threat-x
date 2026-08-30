@@ -1,0 +1,51 @@
+# Tier-0 rule thresholds.
+#
+# These are the deterministic anchors. A 100k-pps SYN flood is arithmetic, not
+# inference, and a rule catches it in one second with no model, no training data
+# and no way to be out of distribution. Every threshold lives here so the answer
+# to "where does that number come from?" is a file rather than a grep.
+#
+# Each rule requires *all* of its conditions. That is what keeps them
+# high-precision: rate alone fires on backups, entropy alone fires on any busy
+# server, but rate and entropy and unanswered-SYN together do not occur benignly.
+
+ddos_syn_flood:
+  syn_packets_per_s: 400          # SYN-without-ACK arriving at one destination
+  syn_no_ack_frac: 0.85           # share of packets that are bare SYNs
+  src_ip_entropy_normalized: 0.80 # spoofed sources spread entropy wide
+  max_bytes_per_packet: 200       # floods are tiny; real traffic is not
+
+ddos_udp_amplification:
+  bytes_per_s: 2_000_000
+  amplifier_byte_share: 0.70      # inbound bytes arriving from reflector ports
+  min_bytes_per_packet: 600       # the amplification itself
+  max_distinct_sources: 500       # few real reflectors, not spoofed randomness
+
+ddos_slow_http:
+  concurrent_long_flows: 40       # simultaneous half-finished requests
+  max_bytes_per_flow: 4096
+  min_flow_age_s: 45
+
+recon_vertical_scan:
+  distinct_dst_ports_60s: 100
+  one_packet_flow_frac: 0.7
+  max_distinct_dst_hosts_60s: 8   # many ports, few hosts
+  max_bytes_per_flow: 300         # probes are tiny; an amplification reflector
+                                  # sprays large responses across random ports
+                                  # and otherwise looks identical
+
+recon_horizontal_scan:
+  distinct_dst_hosts_60s: 40
+  one_packet_flow_frac: 0.7
+  max_distinct_dst_ports_60s: 10  # many hosts, few ports
+  max_bytes_per_flow: 300
+
+recon_slow_scan:
+  distinct_dst_hosts_600s: 40     # same reach, spread thin enough that the
+  max_flows_per_s: 2.0            # 60 s window never notices
+  one_packet_flow_frac: 0.6
+  max_bytes_per_flow: 300
+
+# Confidence a rule reports when every condition is met. Rules are precise but
+# not certain, and a rule that claimed 1.0 would be lying about a threshold.
+rule_confidence: 0.88

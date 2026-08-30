@@ -216,6 +216,7 @@ class FlowState:
             key=self.key,
             initiator=self.initiator,
             first_seen_ns=self.window_start_ns,
+            flow_start_ns=self.first_seen_ns,
             last_seen_ns=self.last_seen_ns,
             window_index=self.window_index,
             is_final=is_final,

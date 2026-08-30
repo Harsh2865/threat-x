@@ -1,5 +1,5 @@
 {
-  "contracts_version": "1.0.0",
+  "contracts_version": "1.1.0",
   "fields": {
     "FlowKey": {
       "ip_a": "str",
@@ -41,6 +41,7 @@
       "key": "FlowKey",
       "initiator": "str | None",
       "first_seen_ns": "int",
+      "flow_start_ns": "int",
       "last_seen_ns": "int",
       "window_index": "int",
       "is_final": "bool",

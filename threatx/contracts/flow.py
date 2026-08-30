@@ -171,7 +171,11 @@ class FlowRecord:
     flow_id: str
     key: FlowKey
     initiator: str | None  # "a" | "b" | None when it could not be inferred
-    first_seen_ns: int
+    first_seen_ns: int  # start of *this window*
+    #: First packet of the whole flow. Distinct from first_seen_ns once a long
+    #: flow starts rolling windows, and the only way to know a flow's real age --
+    #: which is what separates a slow-HTTP socket from an ordinary short one.
+    flow_start_ns: int
     last_seen_ns: int
     window_index: int
     is_final: bool
@@ -195,7 +199,13 @@ class FlowRecord:
 
     @property
     def duration_ns(self) -> int:
+        """Length of this window, not of the flow."""
         return max(0, self.last_seen_ns - self.first_seen_ns)
+
+    @property
+    def flow_age_ns(self) -> int:
+        """How long the flow has been open, across all its windows."""
+        return max(0, self.last_seen_ns - self.flow_start_ns)
 
     @property
     def packets(self) -> int:
@@ -221,6 +231,7 @@ class FlowRecord:
         d["key"] = asdict(self.key)
         d["encap"] = list(self.encap)
         d["duration_ns"] = self.duration_ns
+        d["flow_age_ns"] = self.flow_age_ns
         d["packets"] = self.packets
         d["bytes_total"] = self.bytes_total
         d["bytes_ratio_out_in"] = self.bytes_ratio_out_in
