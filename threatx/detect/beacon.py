@@ -296,10 +296,16 @@ class BeaconDetector(DetectorBase):
 
 
 def mode_confidence_cap(mode: CaptureMode) -> float:
-    """Beaconing survives an egress-only tap: check-ins are client-side.
+    """Confidence ceiling per vantage.
 
-    Ingress-only is the bad case, because the check-ins are exactly what such a
-    vantage cannot see.
+    These caps were set from the reasoning that check-ins are client-side, so
+    an egress-only tap should still see them. The capture-mode sweep does not
+    support that: on synth/scenarios/sweep_smoke.yaml, egress-only misses the
+    real beacon entirely and raises 42 benign false positives against 0
+    bidirectional, because without the reverse direction ordinary periodic
+    client traffic is indistinguishable from a check-in. The egress cap below
+    is therefore optimistic and wants re-tuning against eval/sweep.py rather
+    than against the argument that produced it.
     """
     if mode is CaptureMode.INGRESS_ONLY:
         return 0.60

@@ -47,6 +47,12 @@ Detection sits near 15 because LightGBM, river and NumPy each thread internally.
 So this is a 16-core figure, not a single-core one, and it will not divide
 evenly onto smaller hardware.
 
+**These are benign-traffic figures, and attack traffic is heavier.** The same
+harness on an attack-dense capture measures 2,900 pkt/s detecting, against 7,300
+here — roughly two and a half times slower, because attacks produce dense short
+flows and every one of them is scored. Quote the benign number as the idle rate,
+not as the worst case.
+
 **The sustained figure is a lag knee, not a drop knee.** Replaying from a file,
 the pipeline never loses a packet when it falls behind — the reader simply
 waits — so saturation shows up as growing replay lag instead of loss. On a live

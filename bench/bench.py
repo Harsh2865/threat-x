@@ -213,9 +213,18 @@ def bench_detect(pcap: Path, cfg: Config) -> tuple[StageResult, dict[str, float]
     engine = DetectionEngine(cfg, sink=None, capture_sha256=None, ledger=None)
     t0, c0 = time.perf_counter(), time.process_time()
 
+    def _record(produced: list) -> None:
+        nonlocal alerts
+        for alert in produced:
+            alerts += 1
+            latencies.append(float(alert.detection_latency_ms))
+
     class _Adapter:
         def observe(self, obs: object) -> list:
-            engine.observe(obs)
+            # The volumetric detectors emit here, not on the flow path.
+            # Discarding this return value drops every flood alert and
+            # understates both the alert count and the latency distribution.
+            _record(engine.observe(obs))
             return []
 
     last_ns = 0
@@ -224,12 +233,8 @@ def bench_detect(pcap: Path, cfg: Config) -> tuple[StageResult, dict[str, float]
             records += 1
             last_ns = rec.last_seen_ns
             _row, produced = engine.on_flow(rec)
-            for alert in produced:
-                alerts += 1
-                latencies.append(float(alert.detection_latency_ms))
-    for alert in engine.flush(last_ns):
-        alerts += 1
-        latencies.append(float(alert.detection_latency_ms))
+            _record(produced)
+    _record(engine.flush(last_ns))
 
     elapsed, cpu = time.perf_counter() - t0, time.process_time() - c0
     packets = pipe.stats.observations

@@ -5,7 +5,7 @@
 PY := ./.venv/Scripts/python
 PCAP := data/demo.pcap
 
-.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema bench serve clean
+.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema bench serve sweep-modes sweep-jitter clean
 
 setup:
 	python -m venv .venv
@@ -60,3 +60,13 @@ bench:
 
 serve:
 	$(PY) -m threatx.cli serve --alerts alerts/demo.jsonl
+
+# The capture-mode comparison: one capture, three vantages, recall and false
+# positives side by side.
+sweep-modes:
+	$(PY) -m eval.sweep modes --pcap data/demo_full.pcap
+
+# Robustness curve: recall against beacon jitter.
+sweep-jitter:
+	$(PY) -m eval.sweep parameter --scenario synth/scenarios/demo.yaml \
+	  --family c2_beaconing --param jitter --values 0.0,0.1,0.2,0.4,0.8
