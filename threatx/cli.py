@@ -325,6 +325,10 @@ def detect(
     capture_mode: Annotated[str | None, typer.Option("--capture-mode")] = None,
     speed: Annotated[float, typer.Option("--speed")] = 0.0,
     show: Annotated[int, typer.Option("--show", help="print the first N alerts")] = 12,
+    ledger: Annotated[bool, typer.Option("--ledger/--no-ledger")] = False,
+    ledger_dir: Annotated[Path, typer.Option("--ledger-dir")] = Path("ledger"),
+    keys_dir: Annotated[Path, typer.Option("--keys-dir")] = Path("keys"),
+    genesis_path: Annotated[Path, typer.Option("--genesis")] = Path("config/genesis.json"),
 ) -> None:
     """Replay a capture and emit scored, hash-chained alerts."""
     from threatx.detect.engine import DetectionEngine
@@ -344,9 +348,25 @@ def detect(
         vantage=cfg.capture.vantage,
         fidelity=cfg.capture.fidelity,
     )
+    ledger_client = None
+    if ledger:
+        from threatx.ledger.client import BatchIndex, LedgerClient
+        from threatx.ledger.node import load_cluster
+
+        ledger_client = LedgerClient(
+            load_cluster(keys_dir, genesis_path, ledger_dir),
+            BatchIndex(ledger_dir / "batches.jsonl"),
+            max_alerts=cfg.ledger.block_alerts,
+            interval_s=cfg.ledger.block_interval_s,
+            policy_hash=cfg.policy_hash(),
+            capture_sha256=capture_sha256(pcap),
+        )
+
     shown = 0
     with AlertSink(out) as sink:
-        engine = DetectionEngine(cfg, sink=sink, capture_sha256=capture_sha256(pcap))
+        engine = DetectionEngine(
+            cfg, sink=sink, capture_sha256=capture_sha256(pcap), ledger=ledger_client
+        )
         # The engine observes packets through the pipeline, and flow records here.
         with Pipeline(cfg, source, install_guards=False, extractor=_EngineAdapter(engine)) as pipe:
             for rec in pipe.records():
@@ -355,7 +375,7 @@ def detect(
                     if shown < show:
                         shown += 1
                         typer.echo(_format_alert(alert))
-        for alert in engine.flush(pipe.stats.observations and rec.last_seen_ns or 0):
+        for alert in engine.flush(rec.last_seen_ns if engine.ring.total else 0):
             if shown < show:
                 shown += 1
                 typer.echo(_format_alert(alert))
@@ -371,6 +391,9 @@ def detect(
             "chain_head": sink.prev_hash,
         }
     )
+    if ledger_client:
+        ledger_client.close()
+        out_stats["ledger"] = ledger_client.status()
     _echo_json(out_stats)
 
 
@@ -397,17 +420,77 @@ def _format_alert(alert: object) -> str:
 
 
 @app.command()
+def keygen(
+    nodes: Annotated[str, typer.Option("--nodes", help="comma separated node ids")] = (
+        "enclave-node-01,enclave-node-02,soc-witness"
+    ),
+    keys_dir: Annotated[Path, typer.Option("--keys-dir")] = Path("keys"),
+    genesis_path: Annotated[Path, typer.Option("--genesis")] = Path("config/genesis.json"),
+    chain_id: Annotated[str, typer.Option("--chain-id")] = "threat-x-testnet",
+) -> None:
+    """Generate signing keys and pin the authority set in genesis."""
+    from threatx.ledger.keys import Genesis, NodeKey
+
+    node_ids = [n.strip() for n in nodes.split(",") if n.strip()]
+    keys = [NodeKey.generate(nid) for nid in node_ids]
+    for key in keys:
+        key.save(keys_dir / f"{key.node_id}.key.json")
+    genesis = Genesis(
+        chain_id=chain_id,
+        authorities={k.node_id: k.public_key_hex() for k in keys},
+        quorum=len(keys) // 2 + 1,
+    )
+    genesis.write(genesis_path)
+    _echo_json(
+        {
+            "chain_id": chain_id,
+            "nodes": node_ids,
+            "quorum": genesis.quorum,
+            "genesis": str(genesis_path),
+            "keys_dir": str(keys_dir),
+            "note": "private keys stay on their node and are gitignored",
+        }
+    )
+
+
+@app.command()
 def verify(
     chain: Annotated[Path, typer.Option("--chain")] = Path("alerts/alerts.jsonl"),
+    ledger_dir: Annotated[Path | None, typer.Option("--ledger")] = None,
+    genesis_path: Annotated[Path, typer.Option("--genesis")] = Path("config/genesis.json"),
+    alert_hash: Annotated[str | None, typer.Option("--alert", help="a record hash")] = None,
 ) -> None:
-    """Verify the alert log's hash chain."""
+    """Verify the alert log, the ledger, and optionally one alert's inclusion."""
     from threatx.sink.jsonl import verify_chain
 
+    failed = False
+    report: dict = {}
+
     result = verify_chain(chain)
-    _echo_json(result.to_dict())
-    if not result.ok:
+    report["alert_log"] = result.to_dict()
+    failed |= not result.ok
+
+    if ledger_dir is not None:
+        from threatx.ledger.keys import Genesis
+        from threatx.ledger.verify import verify_alert, verify_ledger
+
+        genesis = Genesis.read(genesis_path)
+        chain_file = ledger_dir / "chain.jsonl"
+        batches = ledger_dir / "batches.jsonl"
+        ledger_report = verify_ledger(chain_file, genesis)
+        report["ledger"] = ledger_report.to_dict()
+        failed |= not ledger_report.ok
+
+        if alert_hash:
+            inclusion = verify_alert(alert_hash, chain_file, batches, genesis)
+            report["alert_inclusion"] = inclusion.to_dict()
+            failed |= not inclusion.ok
+
+    _echo_json(report)
+    if failed:
+        typer.secho("VERIFICATION FAILED", fg=typer.colors.RED, bold=True)
         raise typer.Exit(code=1)
-    typer.secho(f"chain intact over {result.records} records", fg=typer.colors.GREEN)
+    typer.secho("all checks passed", fg=typer.colors.GREEN)
 
 
 @app.command()

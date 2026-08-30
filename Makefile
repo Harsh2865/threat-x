@@ -5,7 +5,7 @@
 PY := ./.venv/Scripts/python
 PCAP := data/demo.pcap
 
-.PHONY: setup test lint demo pcap replay diode guards schema clean
+.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema clean
 
 setup:
 	python -m venv .venv
@@ -33,6 +33,15 @@ demo: pcap
 # The diode demo needs two terminals; this is the enclave half.
 diode:
 	$(PY) -m threatx.cli diode-listen
+
+detect: pcap
+	$(PY) -m threatx.cli detect --pcap $(PCAP) --out alerts/alerts.jsonl
+
+# Detection anchored to a three-node signed ledger, then verified end to end.
+ledger-demo: pcap
+	$(PY) -m threatx.cli keygen
+	$(PY) -m threatx.cli detect --pcap $(PCAP) --out alerts/alerts.jsonl --ledger
+	$(PY) -m threatx.cli verify --chain alerts/alerts.jsonl --ledger ledger
 
 guards:
 	$(PY) -m threatx.cli guards

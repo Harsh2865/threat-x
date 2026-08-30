@@ -82,6 +82,7 @@ class DetectionEngine:
         thresholds: dict[str, Any] | None = None,
         sink: AlertSink | None = None,
         capture_sha256: str | None = None,
+        ledger: Any | None = None,
     ) -> None:
         self.config = config
         self.thresholds = thresholds if thresholds is not None else load_thresholds()
@@ -93,6 +94,7 @@ class DetectionEngine:
         )
         self.ring = AlertRing(config.sink.ring_size)
         self.sink = sink
+        self.ledger = ledger
         self.stats = EngineStats()
         self.capture_sha256 = capture_sha256
         self.policy_hash = config.policy_hash()
@@ -235,6 +237,11 @@ class DetectionEngine:
         )
         if self.sink is not None:
             self.sink.write(alert)
+        # Anchored here rather than at the call sites, so an alert cannot reach
+        # the log by a path that forgets to anchor it. Submission is
+        # non-blocking; a slow or absent ledger never delays detection.
+        if self.ledger is not None:
+            self.ledger.submit(alert)
         self.ring.add(alert)
         self.stats.alerts_emitted += 1
         self.stats.escalations = self.suppressor.escalations

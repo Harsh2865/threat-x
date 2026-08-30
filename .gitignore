@@ -5,9 +5,11 @@ __pycache__/
 build/
 dist/
 
-# Signing keys never enter the repo.
+# Signing keys never enter the repo. The genesis file goes with them: its
+# public keys are meaningless without the private halves, which are per-node.
 keys/
 *.key
+config/genesis.json
 
 # Local tooling config
 .claude/

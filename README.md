@@ -10,11 +10,11 @@ classifies and scores cyber threats from that one-way stream alone — no probes
 no handshakes, no payload decryption, no path back — and publishes tamper-evident
 intelligence.
 
-> **Status: Phase 4 of 11 complete.** Ingest, decapsulation, the simulated data
+> **Status: Phase 5 of 11 complete.** Ingest, decapsulation, the simulated data
 > diode, flow assembly and the constraint guards are built and tested, along with
-> the labelled traffic synthesiser, all three feature planes and the Tier-0 rule
-> detectors with a hash-chained alert log. The model tiers, the evidence ledger
-> and the dashboard follow — see
+> the labelled traffic synthesiser, all three feature planes, the Tier-0 rule
+> detectors and the signed evidence ledger. The model tiers, the specialist
+> detectors and the dashboard follow — see
 > [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md).
 
 ---
@@ -106,7 +106,8 @@ threatx/
   detect/         Tier-0 streaming rules, detector gating, the engine
   fusion/         severity scoring and alert suppression
   sink/           hash-chained JSONL, in-memory ring, ECS and CEF export
-  cli.py          threatx replay | synth | extract | detect | verify | guards
+  ledger/         Merkle trees, Ed25519 signing, proof-of-authority, verification
+  cli.py          threatx replay | synth | detect | verify | keygen | guards
 diodesim/         the transmit side of a simulated data diode
 synth/            scenario YAML -> pcap + ground-truth manifest
 ```
@@ -138,7 +139,7 @@ number produced that way can never be mistaken for a live-rate claim.
 ./.venv/Scripts/python -m pytest tests/ -q
 ```
 
-202 tests. The four that matter most are the constraint tests in the table above:
+241 tests. The four that matter most are the constraint tests in the table above:
 they are the difference between claiming compliance and demonstrating it.
 
 ## Documentation
