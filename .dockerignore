@@ -1,0 +1,23 @@
+# The build context is uploaded to the daemon before anything runs, so a stray
+# virtualenv or a few hundred megabytes of captures makes every build slow for
+# no reason. Runtime data arrives through volumes instead.
+.venv/
+.git/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+data/
+alerts/
+ledger/
+keys/
+models/
+bench/results/
+eval/results/
+
+.claude/
+CLAUDE.md
+*.md
+!README.md

@@ -1,0 +1,142 @@
+# The demo, as separate processes on separate networks.
+#
+# The split is the argument, not decoration. `diodesim` sits on `production`
+# and can reach the enclave; the enclave sits on both `production` and `soc`
+# but never sends toward production; the dashboard and the ledger sit only on
+# `soc`. So the one-way property is enforced by the topology as well as by
+# EgressGuard, and a reviewer can check it by reading this file.
+#
+# `production` is marked internal, which means Docker gives it no route out.
+# If the enclave ever tried to call home, there would be nowhere for it to go.
+
+name: threatx
+
+x-image: &image
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: threatx:local
+
+services:
+  # Generates the capture and the signing keys everything else needs. Runs to
+  # completion; the rest wait for it.
+  setup:
+    <<: *image
+    command:
+      - synth
+      - --scenario
+      - synth/scenarios/demo.yaml
+      - --out
+      - data/demo_full.pcap
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config
+    networks: [soc]
+
+  keys:
+    <<: *image
+    command: [keygen]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    volumes:
+      - ./keys:/app/keys
+      - ./config:/app/config
+    networks: [soc]
+
+  # The transmit side of the diode. It has no listener and never reads a reply.
+  diodesim:
+    <<: *image
+    entrypoint: ["python", "-m", "diodesim.sender"]
+    command:
+      - --pcap
+      - data/demo_full.pcap
+      - --host
+      - enclave
+      - --port
+      - "9999"
+      - --speed
+      - "20"
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+    volumes:
+      - ./data:/app/data
+    networks: [production]
+
+  # The enclave. Receives over the diode, detects, writes alerts and anchors
+  # them. It is on `production` only to receive, and the guards make that
+  # provable rather than promised.
+  enclave:
+    <<: *image
+    command:
+      - detect
+      - --pcap
+      - data/demo_full.pcap
+      - --out
+      - alerts/demo.jsonl
+      - --ledger
+      - --show
+      - "6"
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+    volumes:
+      - ./data:/app/data
+      - ./alerts:/app/alerts
+      - ./ledger:/app/ledger
+      - ./keys:/app/keys
+      - ./models:/app/models
+      - ./config:/app/config
+    networks: [production, soc]
+
+  # Read-only view of what the enclave produced. Nothing here can reach
+  # `production`, so the dashboard cannot become a return path.
+  dashboard:
+    <<: *image
+    command:
+      - serve
+      - --alerts
+      - alerts/demo.jsonl
+      - --ledger-dir
+      - ledger
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+    depends_on:
+      enclave:
+        condition: service_completed_successfully
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./alerts:/app/alerts
+      - ./ledger:/app/ledger
+      - ./keys:/app/keys
+      - ./config:/app/config
+    networks: [soc]
+
+  # Verifies the chain end to end after the run: every block, every signature,
+  # every Merkle root.
+  verify:
+    <<: *image
+    command:
+      - verify
+      - --chain
+      - alerts/demo.jsonl
+      - --ledger
+      - ledger
+    depends_on:
+      enclave:
+        condition: service_completed_successfully
+    volumes:
+      - ./alerts:/app/alerts
+      - ./ledger:/app/ledger
+      - ./keys:/app/keys
+      - ./config:/app/config
+    networks: [soc]
+
+networks:
+  production:
+    internal: true
+  soc:

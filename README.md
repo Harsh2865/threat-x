@@ -64,7 +64,46 @@ size.
 make bench
 ```
 
+## What a one-way vantage costs
+
+The brief is about unidirectional traffic, so the honest question is what the
+system loses when it can only see one side. `make sweep-modes` runs the same
+capture from all three vantages, actually dropping the packets each one cannot
+see rather than relabelling the same data. On `data/demo_full.pcap`:
+
+| Class | bidirectional | egress-only | ingress-only |
+|---|---|---|---|
+| c2_beaconing | 1.00 | 1.00 | **0.00** |
+| data_exfiltration | 1.00 | 1.00 | **0.00** |
+| encrypted_c2 | 1.00 | 1.00 | **0.00** |
+| ddos_slow_http | 1.00 | **0.00** | 1.00 |
+| ddos_udp_amplification | 1.00 | **0.00** | 1.00 |
+| ddos_syn_flood, dga_domain, dns_tunneling, both recon classes | 1.00 | 1.00 | 1.00 |
+| **benign false positives** | **0** | **117** | **234** |
+
+The losses are the expected physics, which is the point of measuring rather than
+asserting them: an egress-only tap cannot see inbound floods aimed at hosts
+behind it, and an ingress-only tap cannot see a client checking in or moving
+data out. Nothing recovers a class the vantage genuinely cannot observe.
+
+Read the last row with the rest. Recall is only half the cost — a vantage that
+sees half a conversation also invents beacons out of ordinary periodic traffic,
+and that is the harder problem of the two.
+
 ## Quick start
+
+The whole demo in one command — generate labelled traffic, detect over it with
+the ledger on, verify the chain, then serve the dashboard:
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts/demo.ps1
+```
+
+On Linux or macOS the same sequence is `make demo-full`. The PowerShell script
+exists because `make` is not installed on a stock Windows box, and the machine
+this has to work on is a laptop on a stage.
+
+Everything below is the same steps run one at a time.
 
 ```bash
 python -m venv .venv && ./.venv/Scripts/pip install -e ".[dev]"

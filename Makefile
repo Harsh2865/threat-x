@@ -5,7 +5,7 @@
 PY := ./.venv/Scripts/python
 PCAP := data/demo.pcap
 
-.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema bench serve sweep-modes sweep-jitter clean
+.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema bench serve sweep-modes sweep-jitter demo-full docker-demo docker-down clean
 
 setup:
 	python -m venv .venv
@@ -42,6 +42,26 @@ ledger-demo: pcap
 	$(PY) -m threatx.cli keygen
 	$(PY) -m threatx.cli detect --pcap $(PCAP) --out alerts/alerts.jsonl --ledger
 	$(PY) -m threatx.cli verify --chain alerts/alerts.jsonl --ledger ledger
+
+# The whole story in one command, from a clean checkout: generate labelled
+# traffic, detect over it with the ledger on, verify the chain, then serve the
+# dashboard. This is what a judge should be able to run without reading a
+# single line of documentation first.
+demo-full:
+	$(PY) -m threatx.cli synth --scenario synth/scenarios/demo.yaml --out data/demo_full.pcap
+	$(PY) -m threatx.cli keygen
+	$(PY) -m threatx.cli detect --pcap data/demo_full.pcap --out alerts/demo.jsonl --ledger --show 6
+	$(PY) -m threatx.cli verify --chain alerts/demo.jsonl --ledger ledger
+	$(PY) -m threatx.cli serve --alerts alerts/demo.jsonl --ledger-dir ledger
+
+# The same thing in containers, on separated networks. `production` is an
+# internal Docker network with no route out, so the enclave's one-way property
+# is enforced by topology as well as by EgressGuard.
+docker-demo:
+	docker compose up --build
+
+docker-down:
+	docker compose down -v
 
 guards:
 	$(PY) -m threatx.cli guards
