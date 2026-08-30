@@ -1,9 +1,7 @@
-"""The ingest source interface.
+"""Ingest source interface.
 
-One internal record type (``Observation``) means the rest of the pipeline never
-knows whether traffic came from a pcap, a diode socket, a NIC, or an IPFIX
-datagram -- which is what lets the collectors in later phases drop in without
-touching detection code.
+Everything downstream sees Observations and never learns whether they came from
+a pcap, the diode socket, a NIC or an IPFIX datagram.
 """
 
 from __future__ import annotations

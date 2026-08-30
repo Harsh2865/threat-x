@@ -1,8 +1,7 @@
 """Threat-X command line.
 
-Phase 1 surface: makepcap, replay, diode-listen, plus the Phase-0 introspection
-commands (config check, schema export, features). Later phases add synth,
-train, eval, bench, keygen, ledger and verify.
+Currently: makepcap, replay, diode-listen, and the introspection commands.
+synth, train, eval, bench, keygen, ledger and verify land as those parts do.
 """
 
 from __future__ import annotations

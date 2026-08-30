@@ -1,10 +1,7 @@
-"""Configuration -- the single source of truth for every tunable.
+"""Configuration: the single source of truth for every tunable.
 
-No magic numbers anywhere else in the codebase. A judge asking "where does 0.85
-come from?" gets a file, not a grep.
-
-``extra="forbid"`` everywhere: an unknown or misspelled key is a hard error at
-startup, not a silently ignored setting.
+No thresholds or timeouts hardcoded anywhere else. extra="forbid" throughout, so
+a misspelled key fails at startup instead of being silently ignored.
 """
 
 from __future__ import annotations
@@ -27,8 +24,8 @@ class _Strict(BaseModel):
 
 class SiteConfig(_Strict):
     id: str = "site-01"
-    #: Required for off_hours features -- "off-hours" is meaningless without a
-    #: declared clock (research-file gap XII.6).
+    #: Required for off_hours features: "off-hours" means nothing without a
+    #: declared clock.
     timezone: str = "Asia/Kolkata"
     #: CIDR -> criticality in [0,1], feeds the severity function.
     asset_criticality: dict[str, float] = Field(default_factory=dict)
@@ -38,7 +35,7 @@ class CaptureConfig(_Strict):
     mode: CaptureMode = CaptureMode.BIDIRECTIONAL
     fidelity: Fidelity = Fidelity.FULL_PACKET
     #: The production networks the enclave observes. The egress guard refuses
-    #: any outbound connection into these -- brief constraint (a).
+    #: any outbound connection into these.
     networks: list[str] = Field(default_factory=lambda: ["10.0.0.0/8"])
     vantage: str = "gw-peering-01"
 
@@ -91,8 +88,8 @@ class SketchConfig(_Strict):
     entropy_topk: int = 1024
     windows_s: list[int] = Field(default_factory=lambda: [1, 10, 60, 600])
     ewma_alpha: float = Field(default=0.05, gt=0, le=1)
-    #: Per-host baselines are meaningless before this; dependent alerts are
-    #: suppressed while warming (research-file gap XII.8).
+    #: Per-host baselines are meaningless before this, so dependent alerts are
+    #: suppressed while warming.
     warmup_s: int = 300
 
 

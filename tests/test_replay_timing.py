@@ -1,12 +1,8 @@
-"""Replay must preserve the capture's own timing.
+"""Replay has to preserve the capture's own timing.
 
-The failure this guards against is silent and total: replay a pcap as fast as
-you can read it and every inter-arrival gap collapses, so beacon periodicity,
-SPLT, burstiness and every other timing feature become noise. The pipeline
-still runs. The detectors still emit. The numbers are meaningless.
-
-We use a two-sample Kolmogorov-Smirnov test on the inter-arrival distributions,
-implemented here so the test suite stays dependency-free.
+The failure mode is silent: gaps collapse, timing features turn to noise, and
+the pipeline carries on emitting. Two-sample KS on the inter-arrival
+distributions, implemented inline to keep the suite dependency-free.
 """
 
 from __future__ import annotations
@@ -93,9 +89,8 @@ def test_speed_factor_scales_time(timed_pcap):
 
 
 def test_unpaced_replay_is_fast_and_declares_itself(timed_pcap):
-    """--no-pace exists for benchmarking ingest throughput. It must be much
-    faster than real time, and the CLI reports timing_preserved=false so a
-    number produced this way can never be mistaken for a live-rate claim."""
+    """The CLI reports timing_preserved=false for these runs, so a benchmark
+    number can't be mistaken for a live-rate claim."""
     path, source_gaps = timed_pcap
     real_s = sum(source_gaps) / 1e9
     src = PcapReplaySource(path=path, pace=False)
@@ -107,7 +102,7 @@ def test_unpaced_replay_is_fast_and_declares_itself(timed_pcap):
 
 
 def test_pacing_lag_is_measured(timed_pcap):
-    """We report how far behind schedule replay fell, rather than assuming zero."""
+    """How far behind schedule we fell is reported, not assumed to be zero."""
     path, _ = timed_pcap
     src = PcapReplaySource(path=path, speed=1.0, pace=True)
     list(src.observations())

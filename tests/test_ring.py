@@ -1,4 +1,4 @@
-"""The ring buffer's contract: never block the reader, drop and count."""
+"""Never block the reader: drop and count."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from threatx.ingest.ring import RingBuffer
 
 
 def test_drops_are_counted_not_hidden():
-    """The whole point: an honest 60k pps beats a fictional 100k pps."""
+    """An honest 60k pps beats a fictional 100k."""
     ring: RingBuffer[int] = RingBuffer(capacity=10)
     accepted = sum(1 for i in range(100) if ring.push(i))
     assert accepted == 10
@@ -17,8 +17,8 @@ def test_drops_are_counted_not_hidden():
 
 
 def test_tail_drop_preserves_a_contiguous_prefix():
-    """Timing features depend on contiguous gaps, so we drop the newest rather
-    than shuffling the window."""
+    """Timing features need contiguous gaps, so drop the newest, not the
+    oldest."""
     ring: RingBuffer[int] = RingBuffer(capacity=5)
     for i in range(10):
         ring.push(i)

@@ -1,13 +1,9 @@
-"""Bounded ring buffer between the reader and the workers.
+"""Bounded queue between the reader and the workers.
 
-Policy: **never block the reader, drop and count**. A pipeline that silently
-discards 40% of packets while claiming 100k pps is worse than one that admits
-60k pps -- so the drop counter is a first-class output, surfaced on the
-dashboard health tile and in every bench report (execution plan VII.2.5).
-
-Tail-drop (discard the newest) rather than head-drop: under overload we prefer a
-contiguous, correctly-timed prefix of the traffic over a shuffled sample, since
-timing features depend on inter-arrival gaps.
+Never blocks the reader: on overflow it tail-drops and counts. Dropping the
+newest keeps a contiguous, correctly-timed prefix, which matters because the
+timing features depend on inter-arrival gaps. The drop count is reported, not
+swallowed.
 """
 
 from __future__ import annotations

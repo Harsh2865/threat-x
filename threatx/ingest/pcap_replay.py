@@ -1,18 +1,11 @@
-"""Wall-clock-accurate pcap replay.
+"""Pcap replay that preserves the capture's inter-packet timing.
 
-This is the primary ingest path and the one the demo runs on (risk register:
-live NIC capture on Windows is a demo-day liability, replay is not).
+Replaying as fast as the file reads collapses every gap, which silently turns
+beacon periodicity, SPLT and burstiness into noise while the pipeline carries on
+looking healthy. So we reproduce the original gaps scaled by `speed`;
+test_replay_timing.py KS-tests the result against the source.
 
-THE OWN-GOAL THIS FILE EXISTS TO AVOID. If you replay a pcap as fast as you can
-read it, every inter-arrival gap collapses to nothing and every timing feature
-becomes noise -- beacon periodicity, SPLT, burstiness, the lot. The pipeline
-would still *run*, and every timing detector would be silently meaningless.
-So replay reproduces the original gaps, scaled by ``speed``, and
-tests/test_replay_timing.py asserts the reproduced inter-arrival distribution
-matches the source.
-
-``pace=False`` is available for benchmarking, where the point is to measure
-ingest throughput rather than to preserve timing. It is never the demo path.
+pace=False skips the pacing, for throughput benchmarks only.
 """
 
 from __future__ import annotations

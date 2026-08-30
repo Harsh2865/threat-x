@@ -1,7 +1,7 @@
-"""Evidence Ledger contracts -- frozen in Phase 0, implemented in Phase 5.
+"""Evidence ledger contracts.
 
-Defined now so the alert sink can carry ledger provenance from day one and the
-ledger track can build in parallel without touching anyone else's code.
+Defined ahead of the implementation so the alert sink can carry ledger
+provenance from the start and the ledger work can proceed in parallel.
 """
 
 from __future__ import annotations

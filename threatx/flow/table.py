@@ -1,21 +1,15 @@
 """Bounded LRU flow table with active and idle timeouts.
 
-Three ways a record leaves this table:
+Records leave on active timeout (a partial, so long flows keep producing
+features instead of one record at the end), on idle timeout or clean TCP close,
+or on eviction under table pressure. Evictions are counted: a table that
+silently forgets flows produces silently wrong features.
 
-* **active timeout** (5 s) -- a partial record for an ongoing flow. This is what
-  makes long flows produce features continuously instead of once at the end.
-* **idle timeout** (15 s), or a clean TCP close -- the final record.
-* **eviction** under table pressure -- also final, and *counted*, because a
-  table that silently forgets flows produces silently wrong features.
+Idle expiry walks the LRU order, active timeouts use a lazy-deletion heap, so
+neither sweep is O(table size) at 2^20 entries.
 
-Complexity. Idle expiry uses the LRU order itself (an ``OrderedDict`` keyed by
-last-seen), so a sweep touches only the flows that actually expired. Active
-timeouts use a lazy-deletion min-heap. Neither is O(table size) per sweep, which
-matters at 2^20 entries.
-
-All timing is capture-relative: sweeps are driven by the observation clock, not
-wall clock, so a paused or fast-forwarded replay still produces exactly the
-records it would have produced live.
+Sweeps run on the observation clock, not wall clock, so a paused or
+fast-forwarded replay emits exactly what it would have emitted live.
 """
 
 from __future__ import annotations

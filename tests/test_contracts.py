@@ -1,8 +1,4 @@
-"""Phase 0: the contracts every track depends on.
-
-If these are wrong, four parallel tracks build against the wrong shape and the
-integration day fails. Hence: freeze first, test the freeze.
-"""
+"""The contracts every other module builds against."""
 
 from __future__ import annotations
 
@@ -73,7 +69,6 @@ def test_alert_round_trips():
 
 
 def test_alert_rejects_unknown_fields():
-    """A typo in a producer must fail loudly, not vanish into the void."""
     with pytest.raises(ValidationError):
         make_alert(threat_clas=ThreatClass.BENIGN)
 
@@ -86,8 +81,7 @@ def test_confidence_and_contribution_are_bounded():
 
 
 def test_alert_carries_every_field_the_brief_names():
-    """Constraint (e): timestamp, flow identifier, threat class, confidence
-    score, and supporting evidence feature."""
+    """Timestamp, flow id, threat class, confidence, supporting evidence."""
     alert = make_alert()
     assert alert.detected_at is not None
     assert alert.flow_id
@@ -102,8 +96,7 @@ def test_suppression_key_is_entity_class_mode():
 
 
 def test_observation_is_slotted_for_the_hot_path():
-    """Per-packet allocation cost is a throughput requirement, not a style
-    preference: a __dict__ per Observation would cost us the pps target."""
+    """A __dict__ per Observation would cost us the packet rate."""
     o = Observation(ts_ns=0, wall_ns=0, src_ip="1.1.1.1", dst_ip="2.2.2.2", proto=6, ip_version=4)
     assert not hasattr(o, "__dict__")
     with pytest.raises(AttributeError):
@@ -111,7 +104,6 @@ def test_observation_is_slotted_for_the_hot_path():
 
 
 def test_observation_to_dict_never_leaks_payload_bytes():
-    """Serialising an Observation must not put payload into a log line."""
     o = Observation(
         ts_ns=0,
         wall_ns=0,
@@ -158,8 +150,7 @@ def test_ledger_block_round_trips():
 
 
 def test_canonical_json_is_key_order_independent():
-    """Two nodes must hash the same alert to the same bytes, or the chain is
-    theatre."""
+    """Two nodes must hash the same alert to identical bytes."""
     a = {"b": 1, "a": {"y": 2, "x": [1, 2, 3]}}
     b = {"a": {"x": [1, 2, 3], "y": 2}, "b": 1}
     assert canonical_json(a) == canonical_json(b)
@@ -172,7 +163,7 @@ def test_canonical_json_rejects_non_finite_floats():
 
 
 def test_field_fingerprints_are_stable_and_versioned():
-    """CI diffs these files; a change without a CONTRACTS_VERSION bump fails."""
+    """CI diffs these; a change without a version bump fails."""
     assert CONTRACTS_VERSION == "1.0.0"
     assert "ts_ns" in obs_fp()
     assert "payload_slice" in obs_fp()

@@ -1,23 +1,11 @@
-"""The transmit end of a simulated hardware data diode.
+"""Transmit end of a simulated hardware data diode.
 
-WHY THIS IS A SEPARATE PROCESS. The brief's constraint (a) is a property of the
-*deployment*, not of a function call. If replay and detection lived in one
-process, "unidirectional" would be an assertion in a docstring. Running the
-sender as its own OS process, talking to the enclave over a socket it can only
-write to, makes the property observable: kill the enclave and the sender does
-not notice, because nothing ever comes back.
+Runs as its own process so unidirectionality is a property of the deployment
+rather than an assertion in a docstring: the socket here is written to but never
+bound, there is no recv/accept/listen anywhere in this file (test_no_return_path
+enforces that by parsing the AST), and nothing acknowledges anything at any
+layer. Kill the enclave and this process never notices.
 
-WHAT MAKES THIS A DIODE.
-  * The socket is created and written to. It is never bound.
-  * There is no recv, recvfrom, accept or listen anywhere in this file --
-    tests/test_no_return_path.py enforces that by parsing this file's AST.
-  * Nothing acknowledges anything at any layer. UDP carries no delivery
-    guarantee, and we add none.
-  * Loss is therefore real and one-way, exactly as a tap or diode behaves.
-    ``--drop-rate`` lets us demonstrate the enclave degrading honestly under
-    tap loss rather than pretending the capture was complete.
-
-Usage:
     python -m diodesim.sender --pcap data/demo.pcap --speed 1.0
 """
 

@@ -1,23 +1,15 @@
-"""Runtime enforcement of the brief's two hard architectural constraints.
+"""Runtime enforcement of the read-only and no-decryption constraints.
 
-Constraint (a) -- read-only ingest. The enclave "can never re-contact the
-traffic's source or destination, cannot rely on completing any handshake, and
-cannot issue any action back across the ingest path". Most submissions state
-this as scope. ``EgressGuard`` makes the process itself incapable of it: any
-attempt to connect or send into an observed production network raises, and raw
-sockets (the only way to craft a TCP RST or a spoofed probe) cannot be created
-at all.
+EgressGuard makes the enclave process incapable of reaching the network it
+observes: connect/sendto into a capture network raises, and raw sockets (the
+only way to craft a RST or a spoofed probe) cannot be created at all.
 
-Constraint (b) -- no payload decryption. ``PayloadBudgetGuard`` is the only
-component in the system permitted to retain payload bytes, and it may retain
-only what a declared cleartext allow-list permits: the DNS question section,
-the TLS record header plus ClientHello, the QUIC Initial, and a cleartext HTTP
-request line. All four are cleartext by protocol design -- reading them is
-observation, not decryption. Everything else is discarded at ingest and only
-its length survives.
+PayloadBudgetGuard is the only component allowed to retain payload bytes, and
+only from a declared cleartext allow-list. Everything else is dropped at ingest
+with just its length kept.
 
-Both guards are covered by tests that are, in effect, the submission's proof:
-tests/test_no_return_path.py and tests/test_no_decryption.py.
+See docs/NO_RETURN_PATH.md, and the tests in test_no_return_path.py and
+test_no_decryption.py.
 """
 
 from __future__ import annotations
@@ -45,11 +37,6 @@ def _as_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
         return ipaddress.ip_address(host)
     except ValueError:
         return None
-
-
-# --------------------------------------------------------------------------
-# Constraint (a): no return path
-# --------------------------------------------------------------------------
 
 
 @dataclass
@@ -97,7 +84,7 @@ class EgressGuard:
             if ip.version == net.version and ip in net:
                 msg = (
                     f"{what} to {host} is inside observed network {net}: "
-                    "the monitoring enclave has no return path (brief constraint (a))"
+                    "the monitoring enclave has no return path"
                 )
                 self.violations.append(msg)
                 raise ReadOnlyViolation(msg)
@@ -183,11 +170,6 @@ class EgressGuard:
             if parsed.hostname:
                 allow.add(parsed.hostname)
         return cls(networks=config.capture_networks(), allow_hosts=allow)
-
-
-# --------------------------------------------------------------------------
-# Constraint (b): no payload decryption
-# --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)

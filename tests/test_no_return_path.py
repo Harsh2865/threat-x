@@ -1,13 +1,7 @@
-"""Brief constraint (a): read-only ingest, no return path.
+"""Read-only ingest: the enclave cannot reach the network it observes.
 
-"The pipeline must assume it can never re-contact the traffic's source or
-destination, cannot rely on completing any handshake itself, and cannot issue
-any action back across the ingest path."
-
-Most submissions satisfy this with a sentence in a slide. These tests are the
-difference between asserting it and demonstrating it: the enclave process is
-made structurally incapable of reaching the observed network, and the diode
-transmitter is made structurally incapable of receiving.
+Two halves. The enclave process is made incapable of transmitting into a capture
+network, and the diode transmitter is made incapable of receiving.
 """
 
 from __future__ import annotations
@@ -33,7 +27,6 @@ def guard():
 
 
 def test_connect_into_observed_network_is_denied(guard):
-    """The core of constraint (a): no probing the traffic source."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     with pytest.raises(ReadOnlyViolation, match="no return path"):
         s.connect(("10.4.19.32", 443))
@@ -41,7 +34,6 @@ def test_connect_into_observed_network_is_denied(guard):
 
 
 def test_connect_ex_is_also_denied(guard):
-    """connect_ex is the quiet way to probe; it is covered too."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     with pytest.raises(ReadOnlyViolation):
         s.connect_ex(("10.9.0.1", 80))
@@ -49,7 +41,6 @@ def test_connect_ex_is_also_denied(guard):
 
 
 def test_udp_sendto_into_observed_network_is_denied(guard):
-    """A connectionless probe or a spoofed response is still a return path."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     with pytest.raises(ReadOnlyViolation):
         s.sendto(b"probe", ("10.4.0.53", 53))
@@ -57,11 +48,8 @@ def test_udp_sendto_into_observed_network_is_denied(guard):
 
 
 def test_raw_socket_creation_is_denied(guard):
-    """Raw sockets are the only way to inject a RST or a spoofed packet.
-
-    Denying their creation outright is stronger than filtering destinations:
-    the capability simply does not exist inside the enclave.
-    """
+    """Denying creation is stronger than filtering destinations: without raw
+    sockets there is no way to inject a RST or a spoofed packet at all."""
     with pytest.raises(ReadOnlyViolation, match="raw socket"):
         socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_TCP)
 
@@ -75,13 +63,8 @@ def test_hostname_destinations_are_denied(guard):
 
 
 def test_boundary_b_is_still_permitted(guard):
-    """The enclave must be able to publish to the SOC and the ledger.
-
-    Constraint (a) forbids a path back to the *traffic source*. It does not
-    forbid output -- the brief explicitly asks for output. Boundary B traffic
-    (loopback here, the ledger peers in deployment) must not be blocked, or the
-    guard would be indiscriminate rather than correct.
-    """
+    """Publishing to the SOC and the ledger must still work. What's forbidden is
+    a path back to the traffic source, not output as such."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.settimeout(0.05)
     try:
@@ -104,7 +87,6 @@ def test_guard_records_violations(guard):
 
 
 def test_guard_is_built_correctly_from_config():
-    """The denied set comes from config.capture.networks, not a hard-coded list."""
     cfg = load_config("config/threatx.yaml")
     g = EgressGuard.from_config(cfg)
     assert any(str(n) == "10.0.0.0/8" for n in g.networks)
@@ -113,18 +95,12 @@ def test_guard_is_built_correctly_from_config():
 
 
 def test_diode_sender_cannot_receive():
-    """Static proof that the transmit side of the diode has no receive path.
-
-    The runtime guard proves the enclave cannot transmit into the network. This
-    proves the sender cannot listen. Together they are the two halves of a
-    unidirectional link.
-    """
+    """AST scan: no receive path anywhere in the transmit side."""
     findings = scan_for_return_path(["diodesim/sender.py"])
     assert findings == [], f"diode sender has a receive path: {findings}"
 
 
 def test_guard_uninstalls_cleanly():
-    """A leaked patch would silently break every later test in the session."""
     g = EgressGuard(networks=CAPTURE_NET).install()
     g.uninstall()
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

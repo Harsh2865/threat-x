@@ -1,13 +1,11 @@
-"""Hand-rolled packet builders for tests and for a small Phase-1 demo capture.
+"""Packet builders for tests and the small demo capture.
 
-Dependency-free on purpose: the golden captures that exercise the parser must
-not be built by the same library the parser uses, or a shared misunderstanding
-of a header layout would cancel out and the test would pass while both were
-wrong.
+Built by hand so a shared misunderstanding of a header layout can't cancel out
+between parser and fixture and let a wrong test pass.
 
-This is *not* the Phase-2 traffic synthesiser. There is no ground-truth
-manifest, no attack realism and no benign hard negatives here -- only enough
-structure to exercise decapsulation, flow assembly and replay timing.
+Not the traffic synthesiser: no ground truth, no attack realism, no hard
+negatives. Just enough structure to exercise decap, flow assembly and replay
+timing.
 """
 
 from __future__ import annotations
@@ -173,11 +171,10 @@ def write_pcap(path: str | Path, packets: list[tuple[int, bytes]], linktype: int
 
 
 def make_demo_capture(path: str | Path, seconds: int = 30) -> Path:
-    """A small mixed capture so Phase 1 has something to replay.
+    """A small mixed capture to replay against.
 
-    Contains, deliberately: a periodic client (the shape a beacon detector will
-    later have to distinguish from an NTP client), a bursty web session, a port
-    sweep, and DNS. No labels, no manifest -- that arrives in Phase 2.
+    A periodic client (the shape a beacon detector will later have to tell apart
+    from an NTP client), a bursty web session, a port sweep, and some DNS.
     """
     pkts: list[tuple[int, bytes]] = []
     ns = 1_000_000_000

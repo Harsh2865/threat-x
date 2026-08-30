@@ -1,13 +1,8 @@
-"""RFC 8785 JSON Canonicalisation (JCS), enough of it for our record types.
+"""RFC 8785 JSON canonicalisation, enough of it for our record types.
 
-Without a canonical byte representation, two nodes hash the same alert
-differently and the whole evidence chain is theatre. This is used by the L1
-hash chain (Phase 4), the Merkle tree (Phase 5) and the policy hash.
-
-Scope: we canonicalise dicts, lists, strings, bools, None, ints and finite
-floats. Numbers follow the ECMAScript ``Number::toString`` rules that JCS
-requires for the cases we actually emit; we reject NaN/Infinity outright rather
-than serialise something unverifiable.
+Two nodes must hash the same alert to the same bytes or the evidence chain means
+nothing. Covers dicts, lists, strings, bools, None, ints and finite floats;
+NaN and Infinity are rejected rather than serialised into something unverifiable.
 """
 
 from __future__ import annotations

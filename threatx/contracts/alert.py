@@ -1,4 +1,4 @@
-"""Alert schema v2.0.0 -- brief constraint (e), "standardized alert schema".
+"""Alert schema v2.0.0, the standardised record every detector emits.
 
 Pydantic here (unlike Observation/FlowRecord) because alerts are low-rate,
 JSON Schema export is a deliverable, and validation cost is irrelevant at tens
@@ -52,12 +52,11 @@ class Entity(_Strict):
 
 
 class Evidence(_Strict):
-    """One supporting feature -- the brief's "supporting evidence feature".
+    """One supporting feature behind an alert.
 
-    Uniform across every tier. Tier-1 fills ``contribution`` from SHAP; Tier-0
-    rules fill it from normalised threshold exceedance; specialists from their
-    own score decomposition. This is what lets rule alerts and model alerts
-    render identically in the UI (research-file gap XII.5).
+    Uniform across every tier: the tree model fills contribution from SHAP,
+    rules from normalised threshold exceedance, specialists from their own score
+    decomposition. That way rule alerts and model alerts render identically.
     """
 
     feature: str
@@ -80,7 +79,7 @@ class MitreRef(_Strict):
 
 
 class Provenance(_Strict):
-    """Chain of custody -- the brief's opening paragraph asks for exactly this.
+    """Chain of custody for one alert.
 
     ``record_hash`` and ``prev_alert_hash`` are the L1 hash chain (always
     present). The ledger fields are filled asynchronously by the L2 evidence

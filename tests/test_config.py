@@ -1,4 +1,4 @@
-"""Config: one file, no magic numbers, and a typo is a hard error."""
+"""One config file, no magic numbers, and a typo is a hard error."""
 
 from __future__ import annotations
 
@@ -16,8 +16,7 @@ def test_shipped_config_loads():
 
 
 def test_unknown_key_is_rejected(tmp_path):
-    """A silently ignored setting is worse than a crash: the demo would run
-    with a threshold nobody set."""
+    """A silently ignored setting means running with a threshold nobody set."""
     p = tmp_path / "bad.yaml"
     p.write_text("flow:\n  activetimeout_s: 5\n", encoding="utf-8")
     with pytest.raises(ValidationError):
@@ -37,8 +36,7 @@ def test_missing_file_yields_defaults():
 
 
 def test_policy_hash_changes_when_a_threshold_changes():
-    """The ledger stamps this into every block, so a silent threshold change
-    must be detectable after the fact."""
+    """Stamped into every ledger block, so threshold changes stay detectable."""
     a = Config()
     b = Config()
     assert a.policy_hash() == b.policy_hash()
@@ -47,7 +45,6 @@ def test_policy_hash_changes_when_a_threshold_changes():
 
 
 def test_severity_gate_defaults_forbid_critical_when_degraded():
-    """The honesty rule from the capture-mode design, enforced in config."""
     cfg = Config()
     assert cfg.fusion.severity.critical_requires_not_degraded is True
     assert cfg.fusion.severity.critical_min_confidence == 0.70

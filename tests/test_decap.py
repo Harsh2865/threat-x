@@ -1,8 +1,8 @@
-"""Encapsulation handling -- research-file gap XII.3.
+"""Encapsulation handling.
 
-A parser that assumes plain Ethernet/IPv4 silently drops or misparses a large
-fraction of real gateway and peering traffic. Each case here is a golden frame
-built by hand, so the parser and its fixtures share no third-party code path.
+A parser that assumes plain Ethernet/IPv4 misreads a lot of real gateway
+traffic. Every frame here is built by hand, so parser and fixture share no
+third-party code path.
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ def test_single_vlan_tag():
 
 
 def test_qinq_double_tag():
-    """Provider bridging: two stacked tags. Common on carrier handoffs."""
     inner = g.ipv4(g.tcp(sport=1000, dport=443), "10.2.2.1", "10.2.2.2", 6)
     frame = g.ethernet(g.vlan(g.vlan(inner, vid=100), vid=200, inner_type=0x8100), ethertype=0x88A8)
     obs = parse(frame)
@@ -44,8 +43,8 @@ def test_qinq_double_tag():
 
 
 def test_mpls_label_stack():
-    """MPLS carries no protocol id, so the parser infers IP version from the
-    first nibble after the bottom-of-stack label."""
+    """MPLS carries no protocol id, so IP version comes from the first nibble
+    after the bottom-of-stack label."""
     inner = g.ipv4(g.udp(sport=5000, dport=53), "10.3.3.1", "10.3.3.2", 17)
     frame = g.ethernet(g.mpls(inner, labels=[16, 24]), ethertype=0x8847)
     obs = parse(frame)
@@ -71,7 +70,6 @@ def test_gre_with_key_field():
 
 
 def test_vxlan_overlay():
-    """Datacentre overlay: UDP/4789, then a complete inner Ethernet frame."""
     inner_frame = g.ethernet(g.ipv4(g.tcp(sport=3000, dport=8080), "172.16.0.1", "172.16.0.2", 6))
     outer = g.ipv4(
         g.udp(g.vxlan(inner_frame, vni=5001), sport=45000, dport=4789), "10.6.6.1", "10.6.6.2", 17
@@ -93,8 +91,8 @@ def test_ipv6_plain():
 
 
 def test_ipv6_extension_header_chain():
-    """Destination-options header between IPv6 and TCP. A parser that does not
-    walk the chain reads the extension header as if it were TCP."""
+    """A parser that doesn't walk the chain reads the extension header as
+    TCP."""
     tcp = g.tcp(sport=4001, dport=993)
     frame = g.ethernet(
         g.ipv6(g.ipv6_ext(tcp, next_hdr=6), "2001:db8::a", "2001:db8::b", next_hdr=60),
@@ -116,8 +114,8 @@ def test_ipv4_first_fragment_parses_l4():
 
 
 def test_ipv4_later_fragment_has_no_ports():
-    """Later fragments have no transport header. Inventing ports here would
-    corrupt flow keying; we mark the packet and move on."""
+    """No transport header on later fragments; inventing ports would corrupt
+    flow keying."""
     frame = g.ethernet(
         g.ipv4(bytes(64), "10.7.7.1", "10.7.7.2", 6, more_frags=False, frag_offset=185, df=False)
     )
@@ -150,7 +148,6 @@ def test_stats_count_encapsulations_and_fragments():
 
 
 def test_raw_ip_linktype():
-    """Some captures have no link layer at all (linktype 101)."""
     obs = parse(g.ipv4(g.tcp(sport=1, dport=2), "10.8.8.1", "10.8.8.2", 6), linktype=101)
     assert obs.src_ip == "10.8.8.1"
 

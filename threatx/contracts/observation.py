@@ -1,17 +1,10 @@
-"""The single record type that every ingest source produces.
+"""The single record type every ingest source produces.
 
-DESIGN NOTE -- why a slotted dataclass and not a pydantic model.
-The execution plan (Phase 0.2) specified pydantic for all contracts. That is
-right for the cold path (alerts, ledger blocks, config) where validation cost is
-irrelevant and JSON Schema export is a deliverable. It is wrong here: an
-Observation is created once per packet, and the throughput requirement (brief
-constraint (d)) is ~100k packets/sec/core. Pydantic validation costs roughly
-3-6 us per model; that alone would cap us near 200k/s before any real work.
-
-``@dataclass(slots=True)`` gives us: no __dict__ (lower memory per packet), fast
-attribute access, and free construction. Schema stability is still enforced --
-``field_fingerprint()`` is exported to contracts/schemas/ and diffed in CI, so a
-field cannot change without a CONTRACTS_VERSION bump.
+Slotted dataclass, not pydantic: an Observation is built once per packet at the
+rates we need to sustain, and pydantic validation at 3-6 us each would cap
+throughput before any real work happens. Alerts and ledger blocks are low-rate
+and do get full validation. Schema stability here comes from field_fingerprint(),
+which is exported and diffed in CI.
 """
 
 from __future__ import annotations
@@ -25,11 +18,10 @@ from threatx.contracts.enums import Direction, Fidelity
 class Observation:
     """One observed packet (or one flow-record row from IPFIX/sFlow).
 
-    Timestamps follow the capture-relative policy (research gap XII.6): in a
-    diode enclave you cannot NTP-sync against the production side, so all
-    internal timing is monotonic capture-relative nanoseconds. ``wall_ns`` is
-    the enclave's own clock, attached once at ingest, and both travel to the
-    alert so a forensic reader can reconcile them.
+    You cannot NTP-sync against the production side through a diode, so all
+    internal timing is monotonic capture-relative nanoseconds. wall_ns is the
+    enclave's own clock, attached once at ingest; both reach the alert so a
+    forensic reader can reconcile them.
     """
 
     # --- timing -------------------------------------------------------------
@@ -71,7 +63,7 @@ class Observation:
     # --- the ONLY payload bytes in the system -------------------------------
     # Populated exclusively by PayloadBudgetGuard from a declared cleartext
     # allow-list (DNS question, TLS ClientHello, QUIC Initial, HTTP request
-    # line). Everything else is discarded at ingest -- brief constraint (b).
+    # line). Everything else is discarded at ingest.
     payload_slice: bytes | None = None
     payload_kind: str | None = None  # "dns" | "tls" | "quic" | "http"
 
@@ -92,9 +84,11 @@ def field_fingerprint() -> dict[str, str]:
 
 @dataclass(slots=True)
 class IngestStats:
-    """Counters every source maintains. Drops are reported, never hidden --
-    a pipeline that admits 60k pps beats one that silently discards 40% and
-    claims 100k (execution plan VII.2.5)."""
+    """Counters every source maintains.
+
+    Drops are reported rather than swallowed: a throughput figure that hides a
+    40% discard rate is worse than a lower honest one.
+    """
 
     packets_in: int = 0
     packets_parsed: int = 0

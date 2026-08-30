@@ -1,11 +1,8 @@
-"""Frozen data contracts.
+"""Frozen data contracts shared by every part of the pipeline.
 
-Nothing downstream may be built until these are settled -- every track touches
-only this package, which is what lets the four parallel tracks in the execution
-plan proceed without stepping on each other.
-
-Hot path (per packet, ~100k/s): slotted dataclasses -- Observation, FlowRecord.
-Cold path (per alert, ~10/s):   pydantic models -- Alert, LedgerBlock, Config.
+Slotted dataclasses on the hot path (Observation, FlowRecord), pydantic on the
+cold path (Alert, LedgerBlock, Config) where validation cost doesn't matter and
+JSON Schema export does.
 """
 
 from threatx.contracts.alert import (

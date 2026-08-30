@@ -1,13 +1,10 @@
 """Feature registry.
 
-Every feature declares which capture modes and which ingest fidelity it is
-valid under. Detectors declare which features they need; the orchestrator
-refuses to run a detector whose inputs are unavailable rather than silently
-producing noise.
+Each feature declares the capture modes and minimum ingest fidelity it is valid
+under, so the orchestrator can refuse to run a detector whose inputs are
+unavailable instead of feeding it noise.
 
-This registry also *generates* docs/FEATURES.md -- the brief asks for
-documentation of the features engineered, so we generate it rather than
-maintaining the same list twice.
+Also generates docs/FEATURES.md, rather than us maintaining the same list twice.
 """
 
 from __future__ import annotations
@@ -87,7 +84,7 @@ class FeatureRegistry:
         return "\n".join(lines) + "\n"
 
 
-#: The global registry. Planes A/B/C populate it in Phase 3.
+#: Populated by the feature planes as they come online.
 REGISTRY = FeatureRegistry()
 
 

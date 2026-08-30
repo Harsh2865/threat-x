@@ -1,15 +1,11 @@
-"""The enclave end of Boundary A: a receive-only UDP socket.
+"""Enclave end of the diode: a receive-only UDP socket.
 
-This socket is bound and read. It is never connected, never written to, and the
-sender is never acknowledged at any layer -- which is precisely the property a
-hardware data diode enforces in silicon. ``diodesim/sender.py`` is the
-transmit end and is structurally incapable of receiving; the pair is what makes
-"unidirectional" a demonstrable property of the deployment rather than a claim
-in a slide.
+Bound and read, never connected or written to, and the sender is never
+acknowledged at any layer. diodesim/sender.py is the transmit end.
 
-Loss is *measured, not assumed*: the 16-byte diode header carries a sequence
-number, so gaps tell us exactly how much the tap dropped. That number goes to
-``IngestStats.packets_dropped_source`` and onto the dashboard.
+The 16-byte diode header carries a sequence number, so tap loss is measured from
+the gaps rather than assumed to be zero; it lands in
+IngestStats.packets_dropped_source.
 """
 
 from __future__ import annotations

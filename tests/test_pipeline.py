@@ -1,9 +1,5 @@
-"""End-to-end Phase 1: capture -> ingest -> flow assembly -> records.
-
-Includes the diode round trip, which is the demo's opening beat: a separate
-process transmits one way into a receive-only socket, and the enclave assembles
-flows from what arrives.
-"""
+"""End to end: capture -> ingest -> flow assembly -> records, plus the diode
+round trip."""
 
 from __future__ import annotations
 
@@ -42,8 +38,6 @@ def test_replay_produces_flow_records(demo_pcap):
 
 
 def test_pipeline_reports_throughput_and_drops(demo_pcap):
-    """Requirement (d) plumbing: the numbers exist and are reported, so the
-    bench harness in Phase 10 has something to ramp."""
     cfg = load_config("config/threatx.yaml")
     src = PcapReplaySource(path=demo_pcap, pace=False)
     with Pipeline(cfg, src, install_guards=False) as pipe:
@@ -56,7 +50,7 @@ def test_pipeline_reports_throughput_and_drops(demo_pcap):
 
 
 def test_guards_are_installed_by_the_pipeline(demo_pcap):
-    """The enclave installs the read-only guard before reading a single packet."""
+    """The guard goes in before a single packet is read."""
     import socket
 
     from threatx.guards import ReadOnlyViolation
@@ -72,7 +66,6 @@ def test_guards_are_installed_by_the_pipeline(demo_pcap):
 
 
 def test_capture_mode_is_carried_onto_every_record(demo_pcap):
-    """Degradation is a property of the record, not a global footnote."""
     cfg = load_config("config/threatx.yaml")
     cfg.capture.mode = CaptureMode.EGRESS_ONLY
     src = PcapReplaySource(path=demo_pcap, pace=False, max_packets=200)
@@ -83,17 +76,12 @@ def test_capture_mode_is_carried_onto_every_record(demo_pcap):
 
 
 def test_capture_hash_is_stable(demo_pcap):
-    """Provenance: every alert cites the hash of the capture it came from."""
     assert capture_sha256(demo_pcap) == capture_sha256(demo_pcap)
     assert len(capture_sha256(demo_pcap)) == 64
 
 
 def test_diode_round_trip(tmp_path):
-    """The demo's opening beat, as a test.
-
-    A sender that cannot receive transmits into a socket that cannot send. The
-    enclave reassembles flows from whatever arrives -- and reports what did not.
-    """
+    """A sender that cannot receive transmits into a socket that cannot send."""
     from diodesim.sender import transmit
 
     packets = [
@@ -121,10 +109,8 @@ def test_diode_round_trip(tmp_path):
 
 
 def test_diode_reports_simulated_tap_loss(tmp_path):
-    """Loss is measured from the sequence gap, not assumed to be zero.
-
-    A pipeline that hides tap loss reports a throughput it never achieved.
-    """
+    """Loss comes from the sequence gap. A pipeline that hides tap loss
+    reports a throughput it never achieved."""
     from diodesim.sender import transmit
 
     packets = [

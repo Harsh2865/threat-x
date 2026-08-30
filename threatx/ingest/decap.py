@@ -1,21 +1,12 @@
-"""Zero-copy packet header parser with full encapsulation handling.
+"""Packet header parser with encapsulation handling.
 
-DESIGN NOTE -- why not dpkt.
-The execution plan named dpkt for the hot path. Two reasons this hand-rolled
-parser replaces it:
+Hand-rolled rather than dpkt because dpkt materialises payload objects per
+layer, which would make the no-decryption guarantee unprovable: here the payload
+is reached exactly once, through PayloadBudgetGuard, and everything else is just
+a length. Working off memoryview slices also avoids the per-layer allocation.
 
-1. Constraint (b) enforcement. dpkt eagerly materialises payload objects for
-   every layer, so "the enclave never held the payload" stops being a property
-   we can demonstrate. Here, payload bytes are reached exactly once, through
-   ``PayloadBudgetGuard``, and everything else is a length.
-2. Speed. We only need header fields, so ``struct.unpack_from`` over a
-   ``memoryview`` avoids the per-layer object allocation dpkt performs.
-
-Research-file gap XII.3: a real gateway or peering link carries VLAN, QinQ,
-MPLS, GRE, VXLAN, IPv6 with extension headers, and fragments. A parser that
-assumes plain Ethernet/IPv4 silently drops or misparses a large fraction of
-realistic traffic. All of the above are handled here and each has a golden-pcap
-test in tests/test_decap.py.
+Gateway and peering links carry VLAN, QinQ, MPLS, GRE, VXLAN, IPv6 extension
+headers and fragments. Each has a golden-pcap test in test_decap.py.
 """
 
 from __future__ import annotations
@@ -403,8 +394,8 @@ class PacketParser:
     def _retain_payload(self, mv: memoryview, start: int, end: int, obs: Observation) -> None:
         """The only place in Threat-X where payload bytes are kept.
 
-        Everything not covered by a declared budget is discarded here and only
-        its length survives -- brief constraint (b).
+        Everything not covered by a declared budget is discarded here; only its
+        length survives.
         """
         if end <= start:
             return

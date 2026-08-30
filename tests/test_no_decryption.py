@@ -1,12 +1,7 @@
-"""Brief constraint (b): no payload decryption.
+"""No payload decryption: bytes outside the cleartext allow-list never exist.
 
-"TLS/QUIC sessions must be analysed from metadata only, never from decrypted
-content."
-
-The strong form of this claim is not "we did not write a decryptor" -- it is
-"payload bytes outside a declared cleartext allow-list never exist anywhere in
-the system". These tests put a known secret in a packet body and then hunt for
-it in everything the pipeline produces.
+Each test plants a known canary in a packet body and then hunts for it in
+everything the pipeline produces.
 """
 
 from __future__ import annotations
@@ -27,7 +22,6 @@ def _parse(frame: bytes):
 
 
 def test_secret_in_an_opaque_tcp_payload_never_survives():
-    """Port 4444 is not on the cleartext allow-list, so nothing is retained."""
     frame = pcapgen.tcp_data("10.4.19.32", "185.203.116.44", 51422, 4444, SECRET * 20)
     obs = _parse(frame)
     assert obs is not None
@@ -40,12 +34,8 @@ def test_secret_in_an_opaque_tcp_payload_never_survives():
 
 
 def test_secret_inside_a_tls_record_body_never_survives():
-    """A TLS session on 443 retains at most the ClientHello budget.
-
-    We put the canary well past the budget to prove the cut is real: the
-    ClientHello is cleartext by protocol design (RFC 8446 5.1), everything after
-    it is application data and is never touched.
-    """
+    """Canary sits past the ClientHello budget, so this proves the cut is real
+    rather than incidental."""
     body = bytes(PAYLOAD_BUDGETS["tls"].max_bytes + 500) + SECRET
     frame = pcapgen.tcp_data("10.4.19.32", "185.203.116.44", 51422, 443, body)
     obs = _parse(frame)
@@ -56,7 +46,6 @@ def test_secret_inside_a_tls_record_body_never_survives():
 
 
 def test_dns_question_is_retained_but_capped():
-    """DNS is on the allow-list: the question section is cleartext by design."""
     frame = pcapgen.udp_packet(
         "10.4.19.50", "10.4.0.53", 33000, 53, pcapgen.dns_query("beacon.example.com")
     )
@@ -78,11 +67,7 @@ def test_quic_budget_stops_at_the_initial_packet():
 
 
 def test_every_budget_has_a_written_rationale():
-    """A budget without a justification is an undefended hole in constraint (b).
-
-    This is what the compliance panel on the dashboard renders, and what
-    docs/NO_RETURN_PATH.md prints.
-    """
+    """A budget with no written justification is an undefended hole."""
     for kind, budget in PAYLOAD_BUDGETS.items():
         assert budget.rationale, f"payload budget {kind} has no rationale"
         assert budget.max_bytes > 0
@@ -104,7 +89,6 @@ def test_undeclared_kind_is_rejected_not_silently_allowed():
 
 
 def test_guard_accounting_is_visible():
-    """Retained-byte accounting is reportable, so the claim is auditable."""
     guard = PayloadBudgetGuard()
     parser = PacketParser(guard)
     stats = IngestStats()

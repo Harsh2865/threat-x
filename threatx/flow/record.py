@@ -1,16 +1,13 @@
 """Per-flow accumulators.
 
-Everything here is streaming: Welford for mean/variance so one pass suffices and
-no packet is retained, a fixed-size SPLT ring, and integer counters. Nothing in
-a ``FlowState`` grows with the number of packets in the flow, which is what
-keeps the flow table's memory bounded by its entry count alone.
+Welford for mean/variance, a fixed-size SPLT ring, integer counters. Nothing in
+a FlowState grows with packet count, so flow-table memory is bounded by entry
+count alone.
 
-WINDOW SEMANTICS. On an active timeout we emit a *partial* record covering that
-window and reset the per-window counters, IPFIX-style. Flow-level context
-(first_seen, initiator, window_index, the SPLT prefix) persists across windows.
-So a 10-minute flow yields 120 records that each describe 5 seconds, rather than
-one record at the end -- which is what makes the pipeline streaming rather than
-batch (brief constraint (c)).
+Window semantics follow IPFIX: an active timeout emits a partial record for that
+window and resets the per-window counters, while flow-level context (first_seen,
+initiator, window_index, the SPLT prefix) carries across. A ten-minute flow
+yields 120 five-second records rather than one at the end.
 """
 
 from __future__ import annotations

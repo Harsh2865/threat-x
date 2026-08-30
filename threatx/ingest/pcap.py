@@ -1,13 +1,10 @@
-"""Minimal classic-pcap reader and writer.
+"""Classic pcap reader and writer.
 
-Deliberately dependency-free: the golden test captures in tests/data are built
-by this writer, so the parser under test and the fixtures that exercise it share
-no third-party code path.
+Dependency-free so the golden captures and the parser under test share no
+third-party code path.
 
-pcapng is not supported. It is a container format with interface-description
-blocks and per-block options, and supporting it properly is a day of work that
-buys nothing for this prototype -- so we detect it and say so, rather than
-misparsing it.
+pcapng is detected and rejected with a message rather than misparsed; supporting
+its block structure properly is a day of work we don't need yet.
 """
 
 from __future__ import annotations

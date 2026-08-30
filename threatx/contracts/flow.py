@@ -2,8 +2,8 @@
 
 The canonical key collapses A->B and B->A into one record in every capture
 mode, with ``initiator`` stored separately. In egress_only mode the same key
-function runs unchanged -- we simply only ever populate one direction's
-counters. One code path, one branch (research file section 2).
+function runs unchanged, we just only ever populate one direction's
+counters.
 """
 
 from __future__ import annotations
@@ -154,10 +154,9 @@ class DirectionStats:
 class FlowRecord:
     """What flow assembly emits: one record per flow per active window.
 
-    ``window_index`` distinguishes "5th window of an ongoing flow" from "a new
-    flow", which is what makes the pipeline streaming rather than batch
-    (brief constraint (c)). ``is_final`` marks closure by idle timeout, FIN/RST,
-    or table eviction.
+    window_index separates "fifth window of an ongoing flow" from "a new flow",
+    which is what keeps this streaming rather than batch. is_final marks closure
+    by idle timeout, FIN/RST or table eviction.
     """
 
     flow_id: str
@@ -199,9 +198,11 @@ class FlowRecord:
 
     @property
     def bytes_ratio_out_in(self) -> float | None:
-        """Outbound:inbound byte ratio -- named directly in the brief's
-        detection (f). Returns None when the reverse direction was never
-        observed, which is exactly the egress_only degradation case."""
+        """Outbound:inbound byte ratio.
+
+        None when the reverse direction was never observed, which is the
+        egress-only degradation case. Not faked as zero.
+        """
         if self.rev.packets == 0:
             return None
         return self.fwd.bytes_ / max(1, self.rev.bytes_)

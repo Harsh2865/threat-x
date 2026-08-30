@@ -1,7 +1,7 @@
 {
   "$defs": {
     "ThreatClass": {
-      "description": "The 13-label taxonomy. Maps onto the brief's six families -- see\nEXECUTION_PLAN Appendix D for the mapping and the MITRE technique ids.",
+      "description": "Detection taxonomy, mapping onto the six threat families in the spec.",
       "enum": [
         "benign",
         "ddos_syn_flood",

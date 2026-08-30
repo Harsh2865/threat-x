@@ -1,7 +1,7 @@
-"""Frozen vocabulary for Threat-X.
+"""Shared vocabulary.
 
-Everything downstream keys off these. Changing a member value is a breaking
-change to the alert schema and requires a CONTRACTS_VERSION bump.
+Changing a member value breaks the alert schema, so it needs a
+CONTRACTS_VERSION bump.
 """
 
 from __future__ import annotations
@@ -10,11 +10,11 @@ from enum import IntEnum, StrEnum
 
 
 class CaptureMode(StrEnum):
-    """Which directions of a conversation the enclave can observe.
+    """Which directions of a conversation the tap gives us.
 
-    See EXECUTION_PLAN Part II.3. This is a deployment property, not a per-flow
-    one -- but note ``ObservedDirections`` below, which is the per-flow reality
-    (asymmetric routing means a bidirectional tap still yields one-sided flows).
+    A deployment property. ObservedDirections below is the per-flow reality,
+    which can differ: asymmetric routing yields one-sided flows even on a
+    bidirectional tap.
     """
 
     BIDIRECTIONAL = "bidirectional"
@@ -23,10 +23,10 @@ class CaptureMode(StrEnum):
 
 
 class Fidelity(StrEnum):
-    """At what resolution the enclave observes traffic.
+    """Resolution of what we observe.
 
-    Detectors declare ``min_fidelity``; the orchestrator refuses to run one
-    whose requirement is unmet rather than silently producing noise.
+    Detectors declare min_fidelity and are left disabled when it isn't met,
+    rather than running on input that can't support them.
     """
 
     FULL_PACKET = "full_packet"
@@ -50,11 +50,10 @@ class Direction(StrEnum):
 
 
 class ObservedDirections(StrEnum):
-    """Which directions were actually seen for one specific flow.
+    """Which directions we actually saw for one flow.
 
-    Research-file gap XII.7: at a peering link, asymmetric routing means even a
-    bidirectional tap yields flows we only ever see one side of. Degradation is
-    therefore a per-flow property, not only a per-deployment one.
+    Degradation is per-flow, not just per-deployment: at a peering link,
+    asymmetric routing leaves plenty of flows one-sided.
     """
 
     FWD = "fwd"
@@ -63,8 +62,7 @@ class ObservedDirections(StrEnum):
 
 
 class ThreatClass(StrEnum):
-    """The 13-label taxonomy. Maps onto the brief's six families -- see
-    EXECUTION_PLAN Appendix D for the mapping and the MITRE technique ids."""
+    """Detection taxonomy, mapping onto the six threat families in the spec."""
 
     BENIGN = "benign"
     DDOS_SYN_FLOOD = "ddos_syn_flood"
@@ -89,9 +87,11 @@ class Severity(StrEnum):
 
 
 class LedgerStatus(StrEnum):
-    """State of an alert's journey onto the evidence ledger. ``PENDING`` is a
-    designed state, not an error -- L1 hash chaining is always complete before
-    an alert is emitted."""
+    """Where an alert has got to on the evidence ledger.
+
+    PENDING is normal, not an error: the per-alert hash chain is always complete
+    before the alert is emitted.
+    """
 
     PENDING = "pending"
     COMMITTED = "committed"
@@ -99,15 +99,15 @@ class LedgerStatus(StrEnum):
 
 
 class BaselineState(StrEnum):
-    """EWMA baselines are meaningless until they have warmed up. Alerts that
-    depend on a per-host baseline are suppressed while ``WARMING``."""
+    """Alerts that depend on a per-host EWMA baseline are suppressed while
+    WARMING, because the baseline is meaningless until it has filled."""
 
     WARMING = "warming"
     READY = "ready"
 
 
 class Proto(IntEnum):
-    """IANA protocol numbers we care about by name."""
+    """The IANA protocol numbers we refer to by name."""
 
     ICMP = 1
     IGMP = 2

@@ -53,7 +53,6 @@ def table(**kw) -> FlowTable:
 
 
 def test_key_is_direction_independent():
-    """A->B and B->A must collapse into one record in every capture mode."""
     k1, d1 = FlowKey.from_packet("10.0.0.1", 1000, "10.0.0.2", 443, 6, 4)
     k2, d2 = FlowKey.from_packet("10.0.0.2", 443, "10.0.0.1", 1000, 6, 4)
     assert k1 == k2
@@ -78,8 +77,7 @@ def test_ipv6_keys_do_not_collide_with_ipv4():
 
 
 def test_active_timeout_emits_partial_records():
-    """The heart of constraint (c): a long flow yields records while it runs,
-    not one report when it ends."""
+    """A long flow yields records while it runs, not one report at the end."""
     t = table(active_timeout_s=1.0, idle_timeout_s=30.0)
     records = []
     for i in range(40):  # 4 seconds at 10 pps
@@ -117,7 +115,6 @@ def test_idle_timeout_emits_final_record():
 
 
 def test_fin_closes_the_flow_early():
-    """Closing on FIN tightens detection latency on short connections."""
     t = table()
     out = []
     out.extend(t.add(obs(0.0, flags=0x02)))  # SYN
@@ -144,7 +141,7 @@ def test_rst_closes_the_flow():
 
 
 def test_eviction_under_table_pressure_is_counted():
-    """A table that silently forgets flows produces silently wrong features."""
+    """A table that silently forgets flows produces wrong features."""
     t = table(capacity=3, idle_timeout_s=1000.0, active_timeout_s=1000.0)
     out = []
     for i in range(10):
@@ -178,8 +175,8 @@ def test_initiator_inferred_from_syn():
 
 
 def test_observed_directions_reflects_what_was_actually_seen():
-    """Per-flow degradation: an asymmetrically routed flow is one-sided even
-    with a bidirectional tap (research-file gap XII.7)."""
+    """An asymmetrically routed flow is one-sided even on a bidirectional
+    tap."""
     t = table()
     t.add(obs(0.0))
     t.add(obs(0.1))
@@ -189,7 +186,6 @@ def test_observed_directions_reflects_what_was_actually_seen():
 
 
 def test_bidirectional_flow_computes_byte_ratio():
-    """The brief names outbound:inbound byte ratio directly in detection (f)."""
     t = table()
     t.add(obs(0.0, length=1000))
     t.add(obs(0.1, src="185.203.116.44", dst="10.4.19.32", sport=443, dport=51422, length=250))
@@ -210,14 +206,13 @@ def test_splt_captures_flow_prefix_with_signed_lengths():
 
 
 def test_splt_marked_invalid_under_sampling():
-    """A model must never train on a zero-padded phantom SPLT."""
+    """Nothing should train on a zero-padded phantom SPLT."""
     t = table(fidelity=Fidelity.SAMPLED_1_IN_N)
     t.add(obs(0.0))
     assert t.flush()[0].splt_valid is False
 
 
 def test_iat_cv_separates_periodic_from_bursty():
-    """iat_cv is the workhorse beaconing scalar; this is its sanity check."""
     # Long timeouts so the whole series lands in one window: this test is about
     # the statistic, not about windowing.
     periodic = table(active_timeout_s=1e6, idle_timeout_s=1e6)
@@ -238,7 +233,7 @@ def test_iat_cv_separates_periodic_from_bursty():
 
 
 def test_icmp_collapses_into_one_flow_per_host_pair():
-    """No ports on ICMP; inventing them would fragment the flow table."""
+    """ICMP has no ports; inventing them would fragment the table."""
     t = table()
     for i in range(5):
         t.add(obs(i * 0.1, sport=None, dport=None, proto=1))

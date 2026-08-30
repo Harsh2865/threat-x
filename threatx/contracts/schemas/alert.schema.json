@@ -1,7 +1,7 @@
 {
   "$defs": {
     "BaselineState": {
-      "description": "EWMA baselines are meaningless until they have warmed up. Alerts that\ndepend on a per-host baseline are suppressed while ``WARMING``.",
+      "description": "Alerts that depend on a per-host EWMA baseline are suppressed while\nWARMING, because the baseline is meaningless until it has filled.",
       "enum": [
         "warming",
         "ready"
@@ -10,7 +10,7 @@
       "type": "string"
     },
     "CaptureMode": {
-      "description": "Which directions of a conversation the enclave can observe.\n\nSee EXECUTION_PLAN Part II.3. This is a deployment property, not a per-flow\none -- but note ``ObservedDirections`` below, which is the per-flow reality\n(asymmetric routing means a bidirectional tap still yields one-sided flows).",
+      "description": "Which directions of a conversation the tap gives us.\n\nA deployment property. ObservedDirections below is the per-flow reality,\nwhich can differ: asymmetric routing yields one-sided flows even on a\nbidirectional tap.",
       "enum": [
         "bidirectional",
         "egress_only",
@@ -74,7 +74,7 @@
     },
     "Evidence": {
       "additionalProperties": false,
-      "description": "One supporting feature -- the brief's \"supporting evidence feature\".\n\nUniform across every tier. Tier-1 fills ``contribution`` from SHAP; Tier-0\nrules fill it from normalised threshold exceedance; specialists from their\nown score decomposition. This is what lets rule alerts and model alerts\nrender identically in the UI (research-file gap XII.5).",
+      "description": "One supporting feature behind an alert.\n\nUniform across every tier: the tree model fills contribution from SHAP,\nrules from normalised threshold exceedance, specialists from their own score\ndecomposition. That way rule alerts and model alerts render identically.",
       "properties": {
         "feature": {
           "title": "Feature",
@@ -122,7 +122,7 @@
       "type": "object"
     },
     "Fidelity": {
-      "description": "At what resolution the enclave observes traffic.\n\nDetectors declare ``min_fidelity``; the orchestrator refuses to run one\nwhose requirement is unmet rather than silently producing noise.",
+      "description": "Resolution of what we observe.\n\nDetectors declare min_fidelity and are left disabled when it isn't met,\nrather than running on input that can't support them.",
       "enum": [
         "full_packet",
         "sampled_1_in_n",
@@ -189,7 +189,7 @@
       "type": "object"
     },
     "LedgerStatus": {
-      "description": "State of an alert's journey onto the evidence ledger. ``PENDING`` is a\ndesigned state, not an error -- L1 hash chaining is always complete before\nan alert is emitted.",
+      "description": "Where an alert has got to on the evidence ledger.\n\nPENDING is normal, not an error: the per-alert hash chain is always complete\nbefore the alert is emitted.",
       "enum": [
         "pending",
         "committed",
@@ -218,7 +218,7 @@
       "type": "object"
     },
     "ObservedDirections": {
-      "description": "Which directions were actually seen for one specific flow.\n\nResearch-file gap XII.7: at a peering link, asymmetric routing means even a\nbidirectional tap yields flows we only ever see one side of. Degradation is\ntherefore a per-flow property, not only a per-deployment one.",
+      "description": "Which directions we actually saw for one flow.\n\nDegradation is per-flow, not just per-deployment: at a peering link,\nasymmetric routing leaves plenty of flows one-sided.",
       "enum": [
         "fwd",
         "rev",
@@ -229,7 +229,7 @@
     },
     "Provenance": {
       "additionalProperties": false,
-      "description": "Chain of custody -- the brief's opening paragraph asks for exactly this.\n\n``record_hash`` and ``prev_alert_hash`` are the L1 hash chain (always\npresent). The ledger fields are filled asynchronously by the L2 evidence\nledger; ``PENDING`` is a designed state, not a failure.",
+      "description": "Chain of custody for one alert.\n\n``record_hash`` and ``prev_alert_hash`` are the L1 hash chain (always\npresent). The ledger fields are filled asynchronously by the L2 evidence\nledger; ``PENDING`` is a designed state, not a failure.",
       "properties": {
         "capture_sha256": {
           "anyOf": [
@@ -334,7 +334,7 @@
       "type": "string"
     },
     "ThreatClass": {
-      "description": "The 13-label taxonomy. Maps onto the brief's six families -- see\nEXECUTION_PLAN Appendix D for the mapping and the MITRE technique ids.",
+      "description": "Detection taxonomy, mapping onto the six threat families in the spec.",
       "enum": [
         "benign",
         "ddos_syn_flood",
