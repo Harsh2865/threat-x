@@ -9,6 +9,12 @@ dist/
 keys/
 *.key
 
+# Local tooling config
+.claude/
+CLAUDE.md
+.vscode/
+.idea/
+
 # Generated artefacts
 data/*.pcap
 data/*.manifest.json
