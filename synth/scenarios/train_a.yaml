@@ -1,0 +1,66 @@
+# Training capture a. Background kept small on purpose: web browsing
+# dominates packet count, and what training needs is attack variety, not volume.
+
+name: train_a
+seed: 101
+duration_s: 420
+
+background:
+  enabled: [web, ntp, modbus, telemetry, updates, cdn]
+  clients: 10
+  ntp_clients: 4
+  modbus_pollers: 3
+  telemetry_agents: 5
+  update_checkers: 3
+  backup_hosts: 0
+  cdn_clients: 4
+
+episodes:
+  - family: c2_beaconing
+    start_s: 40
+    end_s: 380
+    params: {src: "10.4.19.32", dst: "185.203.116.44", period_s: 30, jitter_pct: 0.1}
+  - family: c2_beaconing
+    start_s: 60
+    end_s: 400
+    params: {src: "10.4.19.33", dst: "194.147.78.9", period_s: 90, jitter_pct: 0.3}
+  - family: encrypted_c2
+    start_s: 50
+    end_s: 390
+    params: {src: "10.4.19.41", tls_profile: go_implant, period_s: 45, jitter_pct: 0.2}
+  - family: recon_vertical_scan
+    start_s: 100
+    end_s: 160
+    params: {src: "10.4.19.77", dst: "10.4.20.10", ports: 1200, rate: 200}
+  - family: recon_horizontal_scan
+    start_s: 200
+    end_s: 260
+    params: {src: "10.4.19.78", subnet: "10.4.21", dport: 445, hosts: 200, rate: 80}
+  - family: recon_slow_scan
+    start_s: 80
+    end_s: 400
+    params: {src: "10.4.19.79", subnet: "10.4.21", rate: 0.3}
+  - family: ddos_syn_flood
+    start_s: 150
+    end_s: 190
+    params: {dst: "10.4.20.80", pps: 2500}
+  - family: ddos_udp_amplification
+    start_s: 260
+    end_s: 300
+    params: {dst: "10.4.20.80", service_port: 53, reflectors: 12, pps: 1500}
+  - family: ddos_slow_http
+    start_s: 120
+    end_s: 380
+    params: {src: "203.0.113.55", dst: "10.4.20.81", sockets: 140}
+  - family: dga_domain
+    start_s: 90
+    end_s: 260
+    params: {src: "10.4.19.55", family: cryptolocker, count: 220}
+  - family: dns_tunneling
+    start_s: 140
+    end_s: 390
+    params: {src: "10.4.19.61", parent: "t.exfil-dns.net", qps: 10, label_len: 48}
+  - family: data_exfiltration
+    start_s: 250
+    end_s: 400
+    params: {src: "10.4.19.36", dst: "91.219.236.14", total_mb: 150, mode: bulk}

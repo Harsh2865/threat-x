@@ -18,12 +18,9 @@ CLAUDE.md
 .idea/
 
 # Generated artefacts
-data/*.pcap
-data/*.manifest.json
-data/*.csv
-data/sweep/
+data/
 alerts/
-ledger/*.jsonl
+ledger/
 models/*/
 bench/results/*.json
 eval/results/*

@@ -420,6 +420,59 @@ def _format_alert(alert: object) -> str:
 
 
 @app.command()
+def train(
+    scenarios: Annotated[str, typer.Option("--scenarios")] = "train_a,train_b,train_c",
+    data_dir: Annotated[Path, typer.Option("--data-dir")] = Path("data/train"),
+    out_dir: Annotated[Path, typer.Option("--out")] = Path("models"),
+    config_path: Annotated[Path | None, typer.Option("--config", "-c")] = None,
+    cap_per_class: Annotated[int, typer.Option("--cap-per-class")] = 20000,
+    regenerate: Annotated[bool, typer.Option("--regenerate/--reuse")] = False,
+) -> None:
+    """Generate captures if needed, build the dataset, train and evaluate."""
+    from eval.dataset import build, grouped_split
+    from eval.evaluate import evaluate
+    from eval.train import train as run_training
+    from synth.generate import load_scenario
+    from synth.generate import write as write_scenario
+    from threatx.detect.tier1_lgbm import ModelBundle
+
+    cfg = load_config(config_path)
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    captures: list[tuple[Path, Path]] = []
+    for name in (n.strip() for n in scenarios.split(",") if n.strip()):
+        pcap = data_dir / f"{name}.pcap"
+        manifest = pcap.with_suffix(".manifest.json")
+        if regenerate or not pcap.exists() or not manifest.exists():
+            typer.echo(f"generating {name} ...")
+            write_scenario(load_scenario(f"synth/scenarios/{name}.yaml"), pcap)
+        captures.append((pcap, manifest))
+
+    typer.echo(f"extracting features from {len(captures)} captures ...")
+    dataset = build(captures, cfg, cap_per_class=cap_per_class)
+    split = grouped_split(dataset)
+    typer.echo(f"{len(dataset)} rows, {len(dataset.feature_names)} features")
+
+    bundle_path, manifest = run_training(dataset, split, out_dir=out_dir)
+    report = evaluate(ModelBundle(bundle_path), dataset, split.test)
+    report.save(Path("eval/results") / f"{bundle_path.name}.json")
+
+    _echo_json(
+        {
+            "bundle": str(bundle_path),
+            "rows": manifest["rows"],
+            "class_counts": dataset.counts(),
+            "leakage_check": manifest["leakage_check"],
+            "best_iteration": manifest["best_iteration"],
+            "macro_f1": round(report.macro_f1, 4),
+            "weighted_f1": round(report.weighted_f1, 4),
+            "per_class": {m.name: m.to_dict() for m in report.per_class},
+            "expected_calibration_error": report.ece,
+        }
+    )
+
+
+@app.command()
 def keygen(
     nodes: Annotated[str, typer.Option("--nodes", help="comma separated node ids")] = (
         "enclave-node-01,enclave-node-02,soc-witness"

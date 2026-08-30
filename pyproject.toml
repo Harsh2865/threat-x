@@ -17,8 +17,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Phase 3+ : feature planes and models
-ml = ["numpy", "pandas", "pyarrow", "lightgbm", "scikit-learn", "shap", "river"]
+# Feature planes and the model tiers. Verified working on 3.13 despite the
+# pin above, which exists for nfstream and torch rather than these.
+ml = ["numpy", "pandas", "lightgbm", "scikit-learn", "shap", "river"]
 # Phase 5 : evidence ledger
 ledger = ["cryptography", "orjson"]
 # Phase 9 : dashboard

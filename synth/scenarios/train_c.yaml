@@ -1,0 +1,66 @@
+# Training capture c. Background kept small on purpose: web browsing
+# dominates packet count, and what training needs is attack variety, not volume.
+
+name: train_c
+seed: 303
+duration_s: 420
+
+background:
+  enabled: [web, ntp, modbus, telemetry, updates, cdn]
+  clients: 10
+  ntp_clients: 4
+  modbus_pollers: 3
+  telemetry_agents: 5
+  update_checkers: 3
+  backup_hosts: 0
+  cdn_clients: 4
+
+episodes:
+  - family: c2_beaconing
+    start_s: 40
+    end_s: 380
+    params: {src: "10.4.19.38", dst: "185.203.116.44", period_s: 60, jitter_pct: 0.2}
+  - family: c2_beaconing
+    start_s: 60
+    end_s: 400
+    params: {src: "10.4.19.39", dst: "194.147.78.9", period_s: 300, jitter_pct: 0.15}
+  - family: encrypted_c2
+    start_s: 50
+    end_s: 390
+    params: {src: "10.4.19.43", tls_profile: go_implant, period_s: 120, jitter_pct: 0.2}
+  - family: recon_vertical_scan
+    start_s: 100
+    end_s: 160
+    params: {src: "10.4.19.97", dst: "10.4.20.14", ports: 700, rate: 200}
+  - family: recon_horizontal_scan
+    start_s: 200
+    end_s: 260
+    params: {src: "10.4.19.98", subnet: "10.4.23", dport: 22, hosts: 200, rate: 80}
+  - family: recon_slow_scan
+    start_s: 80
+    end_s: 400
+    params: {src: "10.4.19.99", subnet: "10.4.23", rate: 0.3}
+  - family: ddos_syn_flood
+    start_s: 150
+    end_s: 190
+    params: {dst: "10.4.20.84", pps: 1200}
+  - family: ddos_udp_amplification
+    start_s: 260
+    end_s: 300
+    params: {dst: "10.4.20.84", service_port: 1900, reflectors: 20, pps: 1500}
+  - family: ddos_slow_http
+    start_s: 120
+    end_s: 380
+    params: {src: "203.0.113.57", dst: "10.4.20.85", sockets: 90}
+  - family: dga_domain
+    start_s: 90
+    end_s: 260
+    params: {src: "10.4.19.57", family: ramnit, count: 220}
+  - family: dns_tunneling
+    start_s: 140
+    end_s: 390
+    params: {src: "10.4.19.63", parent: "t.dns-out.net", qps: 6, label_len: 36}
+  - family: data_exfiltration
+    start_s: 250
+    end_s: 400
+    params: {src: "10.4.19.46", dst: "91.219.236.14", total_mb: 280, mode: bulk}
