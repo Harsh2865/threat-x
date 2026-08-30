@@ -41,6 +41,7 @@
 | `duration_s` | A | float | s | all | flow_record | length of this flow window |
 | `fin_fwd` | A | int | count | all | flow_record | FIN count, fwd |
 | `fin_rev` | A | int | count | all | flow_record | FIN count, rev |
+| `flow_age_s` | A | float | s | all | flow_record | how long the flow has been open across all windows |
 | `handshake_completed` | A | bool | bool | bidirectional | flow_record | SYN seen in both directions |
 | `iat_cv_fwd` | A | float | ratio | all | full_packet | inter-arrival coefficient of variation, fwd; low means periodic |
 | `iat_cv_rev` | A | float | ratio | all | full_packet | inter-arrival coefficient of variation, rev; low means periodic |

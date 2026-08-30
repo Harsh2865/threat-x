@@ -253,6 +253,14 @@ they are the difference between claiming compliance and demonstrating it.
 
 | File | Contents |
 |---|---|
-| [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md) | All 11 phases, the compliance audit, the ledger design, the timeline |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | The two boundaries, the pipeline, capture modes, the detection tiers |
 | [`docs/NO_RETURN_PATH.md`](docs/NO_RETURN_PATH.md) | The read-only and no-decryption proof |
+| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | What is defended, what is assumed, and who defeats it |
+| [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) | The Tier-1 classifier: data, hyperparameters, metrics, failure modes |
+| [`docs/EVALUATION.md`](docs/EVALUATION.md) | Splits, metrics, the capture-mode comparison, and what has not been run |
+| [`docs/FEATURES.md`](docs/FEATURES.md) | Generated from the feature registry: every feature, its validity and unit |
+| [`docs/LEDGER.md`](docs/LEDGER.md) | Ledger design, consensus, and its honest limits |
+| [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | Every known weakness, stated first by us |
+| [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) | The eight-minute walkthrough, with commands |
+| [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md) | All 11 phases, the compliance audit, the ledger design, the timeline |
 | `RESEARCH_SIH26145.md` | Detection science: features, models, threat playbooks |
