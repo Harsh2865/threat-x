@@ -10,12 +10,12 @@ classifies and scores cyber threats from that one-way stream alone — no probes
 no handshakes, no payload decryption, no path back — and publishes tamper-evident
 intelligence.
 
-> **Status: Phase 6 of 11 complete.** Ingest, decapsulation, the simulated data
+> **Status: Phase 7 of 11 complete.** Ingest, decapsulation, the simulated data
 > diode, flow assembly and the constraint guards are built and tested, along with
 > the labelled traffic synthesiser, all three feature planes, the Tier-0 rule
-> detectors, the signed evidence ledger and a calibrated gradient-boosted
-> classifier with SHAP evidence. The specialist detectors, anomaly tier and
-> dashboard follow — see
+> detectors, the signed evidence ledger, a calibrated gradient-boosted classifier
+> with SHAP evidence, and specialist detectors for beaconing, DGA, DNS tunnelling
+> and encrypted sessions. The anomaly tier, correlation and dashboard follow — see
 > [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md).
 
 ---
@@ -84,9 +84,13 @@ sequence gaps rather than assumed to be zero.
 | (d) Defined throughput target | Measured and reported on every run, drops included | table above; Phase 10 bench harness |
 | (e) Standardised alert schema | Alert v2.0.0, JSON Schema exported and diffed in CI | `tests/test_contracts.py` |
 
-Tier-0 detection currently produces **0 false positives** across ten minutes of
-benign traffic that deliberately includes the hard negatives — NTP and Modbus
-poll loops, telemetry heartbeats, nightly backups and CDN churn.
+Detection currently produces **0 false positives** across ten minutes of benign
+traffic that deliberately includes the hard negatives — NTP and Modbus poll
+loops, telemetry heartbeats, nightly backups and CDN churn — while finding all
+ten attack classes in the demo capture. The beacon detector is the one that
+matters here: Modbus polls at exactly 1 Hz forever and is more regular than any
+implant, so it is separated on destination locality and payload size rather than
+on regularity.
 
 Full argument: [`docs/NO_RETURN_PATH.md`](docs/NO_RETURN_PATH.md).
 
@@ -141,7 +145,7 @@ number produced that way can never be mistaken for a live-rate claim.
 ./.venv/Scripts/python -m pytest tests/ -q
 ```
 
-265 tests. The four that matter most are the constraint tests in the table above:
+300 tests. The four that matter most are the constraint tests in the table above:
 they are the difference between claiming compliance and demonstrating it.
 
 ## Documentation

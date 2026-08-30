@@ -49,3 +49,49 @@ recon_slow_scan:
 # Confidence a rule reports when every condition is met. Rules are precise but
 # not certain, and a rule that claimed 1.0 would be lying about a threshold.
 rule_confidence: 0.88
+
+# --- specialist detectors -------------------------------------------------
+#
+# These handle the families whose signal lives in a shape the per-flow vector
+# does not hold: a sequence of connections, a per-client aggregate, or the
+# packet sizes of a session.
+
+c2_beaconing:
+  min_observations: 8             # fewer contacts than this is not a pattern
+  max_iat_cv: 0.35                # uniform jitter of +/-60% still lands under this
+  max_iat_mad: 0.30
+  min_spectral_peak: 4.0          # measured: 16.7 clean, 6.2 at 10% jitter,
+                                  # 2.9 at 20%, and 2.8 for Poisson noise, so
+                                  # this term only earns its weight below ~15%
+  min_regularity: 0.50            # the three measures combined, not any one alone
+  min_mean_bytes: 100             # NTP is 48 bytes and Modbus 12; a check-in is not
+  max_size_mad: 0.25              # implant check-ins are near-identical in size
+  max_confidence: 0.95
+  tracked_pairs: 200000
+
+dga_domain:
+  min_unique_qnames_per_min: 60
+  min_registered_domains: 30      # spread across parents; one parent is a tunnel
+  max_bigram_loglik: -4.0
+  min_repeat_frac: 0.15           # retries stand in for the NXDOMAIN we cannot see
+  base_confidence: 0.80
+  max_confidence: 0.92
+
+dns_tunneling:
+  min_subdomains_per_parent: 40
+  min_subdomain_len: 25
+  max_registered_domains: 10      # concentrated on one parent; many is a DGA
+  min_tunnel_qtype_share: 0.5
+  long_subdomain_len: 45
+  base_confidence: 0.85
+  max_confidence: 0.95
+
+encrypted_c2:
+  min_splt_packets: 6
+  min_reply_ratio: 0.30           # a bulk upload gets tiny acks, not replies
+  max_reply_ratio: 3.0            # browsing pulls far more than it pushes
+  max_reply_variability: 0.35
+  min_ja3_rarity: 0.90
+  max_cipher_count: 12
+  base_confidence: 0.78
+  max_confidence: 0.92

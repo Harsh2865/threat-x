@@ -27,7 +27,7 @@ episodes:
   - family: encrypted_c2
     start_s: 50
     end_s: 390
-    params: {src: "10.4.19.43", tls_profile: go_implant, period_s: 120, jitter_pct: 0.2}
+    params: {src: "10.4.19.143", tls_profile: go_implant, period_s: 120, jitter_pct: 0.2}
   - family: recon_vertical_scan
     start_s: 100
     end_s: 160

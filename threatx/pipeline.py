@@ -85,6 +85,7 @@ class Pipeline:
             sweep_interval_s=config.flow.sweep_interval_s,
             splt_n=config.flow.splt_n,
             close_on_fin=config.flow.close_on_fin,
+            fin_grace_s=config.flow.fin_grace_s,
             capture_mode=config.capture.mode,
             fidelity=config.capture.fidelity,
             vantage=config.capture.vantage,

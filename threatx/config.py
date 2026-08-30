@@ -79,6 +79,9 @@ class FlowConfig(_Strict):
     sweep_interval_s: float = Field(default=0.1, gt=0)
     #: Emit a record when TCP closes cleanly rather than waiting for idle.
     close_on_fin: bool = True
+    #: How long a closed flow key stays remembered, so the final ACK of the
+    #: teardown does not open a new flow milliseconds after the real one.
+    fin_grace_s: float = 2.0
 
 
 class SketchConfig(_Strict):

@@ -201,6 +201,10 @@ class FingerprintRarity:
 
     counts: Counter[str] = field(default_factory=Counter)
     total: int = 0
+    #: Below this, the distribution is not yet worth an opinion. The first
+    #: fingerprint in a capture is unique by construction, and calling it rare
+    #: makes the opening minute of every run a stream of false positives.
+    min_observations: int = 50
 
     def observe(self, fp: str) -> None:
         self.counts[fp] += 1
@@ -208,8 +212,8 @@ class FingerprintRarity:
 
     def rarity(self, fp: str) -> float:
         """0 for a fingerprint everybody uses, approaching 1 for a unique one."""
-        if self.total == 0:
-            return 1.0
+        if self.total < self.min_observations:
+            return 0.0
         seen = self.counts.get(fp, 0)
         return 1.0 - (seen / self.total)
 

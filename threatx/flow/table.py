@@ -32,6 +32,7 @@ class FlowTableStats:
         "active_timeouts",
         "idle_timeouts",
         "closed_tcp",
+        "post_close_packets",
     )
 
     def __init__(self) -> None:
@@ -41,6 +42,7 @@ class FlowTableStats:
         self.active_timeouts = 0
         self.idle_timeouts = 0
         self.closed_tcp = 0
+        self.post_close_packets = 0
 
     def to_dict(self) -> dict[str, int]:
         return {s: getattr(self, s) for s in self.__slots__}
@@ -57,6 +59,7 @@ class FlowTable:
         sweep_interval_s: float = 0.1,
         splt_n: int = 20,
         close_on_fin: bool = True,
+        fin_grace_s: float = 2.0,
         capture_mode: CaptureMode = CaptureMode.BIDIRECTIONAL,
         fidelity: Fidelity = Fidelity.FULL_PACKET,
         vantage: str = "",
@@ -67,11 +70,18 @@ class FlowTable:
         self.sweep_ns = int(sweep_interval_s * 1e9)
         self.splt_n = splt_n
         self.close_on_fin = close_on_fin
+        self.fin_grace_ns = int(fin_grace_s * 1e9)
         self.capture_mode = capture_mode
         self.fidelity = fidelity
         self.vantage = vantage
 
         self._flows: OrderedDict[FlowKey, FlowState] = OrderedDict()
+        # Keys closed on FIN or RST, with the capture time they stop being
+        # remembered. The final ACK of a close arrives after both FINs, and
+        # without this it would open a brand-new flow whose arrival sits
+        # milliseconds after the real one -- which wrecks every timing feature
+        # and makes a periodic conversation look erratic.
+        self._closing: dict[FlowKey, int] = {}
         self._active_heap: list[tuple[int, int, FlowKey]] = []
         self._gen = 0
         self._next_sweep_ns = 0
@@ -92,6 +102,14 @@ class FlowTable:
         key, direction = FlowKey.from_packet(
             obs.src_ip, obs.src_port, obs.dst_ip, obs.dst_port, obs.proto, obs.ip_version
         )
+        expiry = self._closing.get(key)
+        if expiry is not None:
+            if obs.ts_ns <= expiry:
+                # Trailing teardown packet for a flow already reported.
+                self.stats.post_close_packets += 1
+                return out
+            del self._closing[key]
+
         state = self._flows.get(key)
         if state is None:
             if len(self._flows) >= self.capacity:
@@ -122,6 +140,7 @@ class FlowTable:
         ):
             reason = "rst" if state.saw_rst else "fin"
             out.append(self._close(key, state, reason))
+            self._closing[key] = obs.ts_ns + self.fin_grace_ns
             self.stats.closed_tcp += 1
 
         return out
@@ -153,6 +172,9 @@ class FlowTable:
                 out.append(rec)
             state.roll_window(now_ns)
             self._schedule_active(key, now_ns)
+
+        if self._closing:
+            self._closing = {k: t for k, t in self._closing.items() if t > now_ns}
 
         # Idle timeouts: the LRU head is the least recently seen flow, so we
         # stop at the first one that is still fresh.

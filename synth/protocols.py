@@ -213,7 +213,7 @@ TLS_PROFILES: dict[str, dict] = {
         ],
         "groups": [0x001D, 0x0017, 0x0018, 0x0019, 0x0100],
         "alpn": [b"h2", b"http/1.1"],
-        "grease": False,
+        "grease": True,
     },
     "go_implant": {
         # Go's crypto/tls: short list, no GREASE, distinctive ordering.

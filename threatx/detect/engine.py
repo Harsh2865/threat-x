@@ -27,7 +27,19 @@ from threatx.contracts.alert import (
     Provenance,
     Window,
 )
-from threatx.contracts.enums import BaselineState, CaptureMode, Fidelity, LedgerStatus
+from threatx.contracts.enums import (
+    BaselineState,
+    CaptureMode,
+    Fidelity,
+    LedgerStatus,
+    ThreatClass,
+)
+from threatx.detect.beacon import BeaconDetector
+from threatx.detect.beacon import mode_confidence_cap as beacon_cap
+from threatx.detect.dns_abuse import DgaDetector, DnsTunnelDetector
+from threatx.detect.dns_abuse import dns_mode_cap as dns_cap
+from threatx.detect.encrypted import EncryptedC2Detector
+from threatx.detect.encrypted import encrypted_mode_cap as encrypted_cap
 from threatx.detect.tier0_rules import MITRE, RuleHit, SourceRules, VolumetricRules
 from threatx.features.extractor import FeatureExtractor, FeatureRow
 from threatx.fusion.dedupe import Suppressor
@@ -37,6 +49,14 @@ from threatx.sink.ring import AlertRing
 
 NS = 1_000_000_000
 DEFAULT_THRESHOLDS = Path("config/thresholds.yaml")
+
+SPECIALIST_MITRE = {
+    ThreatClass.C2_BEACONING: ("TA0011", "T1071.001"),
+    ThreatClass.ENCRYPTED_C2: ("TA0011", "T1573.002"),
+    ThreatClass.DGA_DOMAIN: ("TA0011", "T1568.002"),
+    ThreatClass.DNS_TUNNELING: ("TA0011", "T1071.004"),
+    ThreatClass.DATA_EXFILTRATION: ("TA0010", "T1048"),
+}
 
 
 def load_thresholds(path: str | Path | None = None) -> dict[str, Any]:
@@ -101,7 +121,18 @@ class DetectionEngine:
 
         self.volumetric = VolumetricRules(self.thresholds)
         self.source_rules = SourceRules(self.thresholds)
-        self._detectors = [self.volumetric, self.source_rules]
+        self.beacon = BeaconDetector(self.thresholds, config.capture.networks)
+        self.dga = DgaDetector(self.thresholds)
+        self.tunnel = DnsTunnelDetector(self.thresholds)
+        self.encrypted = EncryptedC2Detector(self.thresholds)
+        self._detectors = [
+            self.volumetric,
+            self.source_rules,
+            self.beacon,
+            self.dga,
+            self.tunnel,
+            self.encrypted,
+        ]
         for det in self._detectors:
             reason = det.disabled_reason(config.capture.mode, config.capture.fidelity)
             if reason:
@@ -139,18 +170,40 @@ class DetectionEngine:
         """Per flow record. Source-side rules fire here."""
         row = self.extractor.on_flow(rec)
         alerts: list[Alert] = []
-        if self.source_rules.enabled_for(self.config.capture.mode, self.config.capture.fidelity):
-            bytes_per_flow = row.get("bytes_total", 0.0)
-            for hit in self.source_rules.evaluate(
-                row.source, row.get("flow_age_s", 0.0), bytes_per_flow
-            ):
-                self.stats.rules_fired += 1
-                # The evidence is this window, so latency is measured from the
-                # window start. Measuring from flow start would report the age
-                # of a long-lived connection as detection latency.
-                alert = self._build(hit, rec.last_seen_ns, rec.first_seen_ns, row)
-                if alert is not None:
-                    alerts.append(alert)
+        mode, fidelity = self.config.capture.mode, self.config.capture.fidelity
+        hits: list[RuleHit] = []
+
+        if self.source_rules.enabled_for(mode, fidelity):
+            hits.extend(
+                self.source_rules.evaluate(
+                    row.source, row.get("flow_age_s", 0.0), row.get("bytes_total", 0.0)
+                )
+            )
+        # The specialists run on the same record. Each keeps its own state,
+        # because its signal lives in a shape the per-flow vector cannot hold.
+        if self.beacon.enabled_for(mode, fidelity):
+            hit = self.beacon.observe(rec)
+            if hit is not None:
+                hits.append(hit)
+        if row.qname:
+            for detector in (self.dga, self.tunnel):
+                if detector.enabled_for(mode, fidelity):
+                    hit = detector.observe(row)
+                    if hit is not None:
+                        hits.append(hit)
+        if row.ja3 and self.encrypted.enabled_for(mode, fidelity):
+            hit = self.encrypted.observe(rec, row)
+            if hit is not None:
+                hits.append(hit)
+
+        for hit in hits:
+            self.stats.rules_fired += 1
+            # The evidence is this window, so latency is measured from the window
+            # start. Measuring from flow start would report the age of a
+            # long-lived connection as detection latency.
+            alert = self._build(hit, rec.last_seen_ns, rec.first_seen_ns, row)
+            if alert is not None:
+                alerts.append(alert)
         return row, alerts
 
     def flush(self, now_ns: int) -> list[Alert]:
@@ -167,9 +220,30 @@ class DetectionEngine:
 
     # -- alert construction -------------------------------------------------
 
+    def _confidence_ceiling(self, threat_class: ThreatClass) -> float:
+        """How sure this vantage is entitled to be about this class.
+
+        A tap that cannot see the reverse direction does not get to report the
+        confidence of one that can, however well the detector scored.
+        """
+        mode = self.config.capture.mode
+        if mode is CaptureMode.BIDIRECTIONAL:
+            return 1.0
+        if threat_class is ThreatClass.C2_BEACONING:
+            return beacon_cap(mode)
+        if threat_class is ThreatClass.ENCRYPTED_C2:
+            return encrypted_cap(mode)
+        if threat_class in (ThreatClass.DGA_DOMAIN, ThreatClass.DNS_TUNNELING):
+            return dns_cap(mode)
+        if threat_class is ThreatClass.DATA_EXFILTRATION:
+            return 0.70
+        return 0.95
+
     def _build(
         self, hit: RuleHit, now_ns: int, evidence_start_ns: int, row: FeatureRow | None
     ) -> Alert | None:
+        ceiling = self._confidence_ceiling(hit.threat_class)
+        hit.confidence = min(hit.confidence, ceiling)
         severity, score = self.scorer.score(
             hit.threat_class,
             hit.confidence,
@@ -183,7 +257,9 @@ class DetectionEngine:
             self.stats.alerts_suppressed += 1
             return None
 
-        tactic, technique = MITRE.get(hit.threat_class, ("", ""))
+        tactic, technique = MITRE.get(
+            hit.threat_class, SPECIALIST_MITRE.get(hit.threat_class, ("", ""))
+        )
         wall = time.time()
         # Latency is measured from the first observation that contributes to the
         # evidence, which is the honest definition and the least flattering one.
@@ -213,6 +289,9 @@ class DetectionEngine:
             severity_score=score,
             confidence=hit.confidence,
             confidence_calibration="uncalibrated_rule",
+            confidence_ceiling_applied=(
+                ceiling if self.config.capture.mode is not CaptureMode.BIDIRECTIONAL else None
+            ),
             detector=DetectorRef(name=hit.detector, version="0.1.0", tier=0),
             feature_extractor_version=FEATURE_EXTRACTOR_VERSION,
             evidence=hit.evidence,
