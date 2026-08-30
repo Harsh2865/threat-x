@@ -90,6 +90,33 @@ authority set; it does not remove it.
 external network. An enclave with no route out cannot reach a public chain, and
 `EgressGuard` would refuse the attempt.
 
+## Cross-site corroboration
+
+Two sites watching the same C2 infrastructure cannot query each other. Both can
+write one way to a shared feed, in the same direction their alerts already
+travel, so this adds no return path to either enclave.
+
+```bash
+./.venv/Scripts/python -m threatx.cli federate --site-a alerts/demo.jsonl --site-b alerts/site_b.jsonl
+```
+
+Measured on `demo.yaml` and `site_b.yaml`, which share the destination
+185.203.116.44 and nothing else: site alpha published 13 indicators and skipped
+6 internal ones; site beta's three beaconing alerts on that destination rose
+from 0.87-0.88 to 0.92-0.93 on one peer's corroboration, and its DNS-tunnelling
+alerts, which no peer had seen, got nothing.
+
+**Internal addresses are never published.** A DGA alert names the resolver it
+queried through, so without that filter the first thing federation would share
+is the inside of the network — and a peer's resolver is useless as an indicator
+anyway. The 6 skipped above are exactly those.
+
+**The uplift is capped at 0.10 and is deliberately small.** Another site seeing
+the same address is evidence, not proof. Two sites running this same detector
+can be wrong in the same way, and correlated error is the standing risk of
+federating identical software — a generous uplift would compound it rather than
+correct it. A site never corroborates itself.
+
 ## Verifying
 
 ```bash

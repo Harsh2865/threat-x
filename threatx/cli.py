@@ -465,6 +465,72 @@ def serve(
     uvicorn.run(app_, host=host, port=port, log_level="warning")
 
 
+@app.command()
+def federate(
+    site_a: Annotated[Path, typer.Option("--site-a", help="alert log from the first enclave")],
+    site_b: Annotated[Path, typer.Option("--site-b", help="alert log from the second enclave")],
+    feed: Annotated[Path, typer.Option("--feed")] = Path("ledger/ioc.jsonl"),
+    site_key_hex: Annotated[str | None, typer.Option("--site-key")] = None,
+    config_path: Annotated[Path | None, typer.Option("--config", "-c")] = None,
+) -> None:
+    """Corroborate two enclaves' alerts over a shared indicator feed.
+
+    Neither site can query the other. Both write one way to the shared feed, in
+    the same direction their alerts already travel, so this adds no return path
+    to either enclave.
+    """
+    from threatx.contracts.alert import Alert
+    from threatx.ledger.federation import corroborate, publish_site
+    from threatx.ledger.ioc import IoCLedger
+
+    cfg = load_config(config_path)
+    networks = cfg.capture_networks()
+    key = bytes.fromhex(site_key_hex) if site_key_hex else b"threat-x-shared-site-key"
+
+    def load(path: Path) -> list:
+        out = []
+        if not path.exists():
+            typer.echo(f"no alert log at {path}", err=True)
+            raise typer.Exit(1)
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    try:
+                        out.append(Alert.model_validate_json(line))
+                    except Exception:
+                        continue
+        return out
+
+    alerts_a, alerts_b = load(site_a), load(site_b)
+    shared = IoCLedger.read(feed)
+
+    published = publish_site("site-alpha", key, alerts_a, networks, shared)
+    found = corroborate("site-beta", key, alerts_b, networks, shared)
+    shared.append_to(feed)
+
+    for row in found.corroborated[:10]:
+        typer.echo(
+            f"  {row.threat_class:20s} {row.entity:16s} "
+            f"{row.confidence_before:.2f} -> {row.confidence_after:.2f} "
+            f"({row.peers} peer) {row.commitment[:16]}..."
+        )
+
+    _echo_json(
+        {
+            "feed": str(feed),
+            "site_alpha": published.to_dict() | {"corroborated": len(published.corroborated)},
+            "site_beta": {
+                "site": found.site,
+                "alerts": len(alerts_b),
+                "corroborated": len(found.corroborated),
+                "uplifted": sum(c.uplifted for c in found.corroborated),
+            },
+            "distinct_indicators": len(shared),
+        }
+    )
+
+
 class _EngineAdapter:
     """Lets the pipeline drive the engine's per-packet path."""
 

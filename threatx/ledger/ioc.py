@@ -78,6 +78,28 @@ def build(
     )
 
 
+def shareable(value: str, networks: list) -> bool:
+    """Whether an address is worth publishing to a shared feed.
+
+    Internal addresses are excluded for two reasons that point the same way: a
+    peer's DNS resolver is useless to anyone else as an indicator, and 10.4.0.53
+    published under a key a peer holds is our own network topology handed over.
+    A DGA alert names the resolver it queried through, so without this filter
+    the first thing federation would share is the inside of the network.
+    """
+    import ipaddress
+
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        # Not an address at all -- a domain or a fingerprint. Those carry no
+        # internal topology and are shareable on their own terms.
+        return True
+    if address.is_private or address.is_loopback or address.is_link_local:
+        return False
+    return not any(address in net for net in networks)
+
+
 class IoCLedger:
     """Corroboration across sites, without any site revealing what it sees."""
 
@@ -86,6 +108,33 @@ class IoCLedger:
 
     def publish(self, entry: IoCCommitment) -> None:
         self._by_commitment.setdefault(entry.commitment, []).append(entry)
+
+    def append_to(self, path) -> None:
+        """Write the feed out. One JSON object per line, append-only."""
+        from pathlib import Path
+
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("w", encoding="utf-8") as fh:
+            for entries in self._by_commitment.values():
+                for entry in entries:
+                    fh.write(entry.model_dump_json() + "\n")
+
+    @classmethod
+    def read(cls, path) -> IoCLedger:
+        """Load a shared feed. Missing file means nobody has published yet."""
+        from pathlib import Path
+
+        ledger = cls()
+        p = Path(path)
+        if not p.exists():
+            return ledger
+        with p.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    ledger.publish(IoCCommitment.model_validate_json(line))
+        return ledger
 
     def corroboration(self, commitment: str) -> int:
         """How many distinct sites reported this indicator."""

@@ -7,7 +7,7 @@ dist/
 
 # Signing keys never enter the repo. The genesis file goes with them: its
 # public keys are meaningless without the private halves, which are per-node.
-keys/
+/keys/
 *.key
 config/genesis.json
 
@@ -17,13 +17,16 @@ CLAUDE.md
 .vscode/
 .idea/
 
-# Generated artefacts
-data/
-alerts/
-ledger/
-models/*/
-bench/results/*.json
-eval/results/*
+# Generated artefacts. Anchored with a leading slash: an unanchored `ledger/`
+# matches any directory of that name at any depth, so it silently swallowed new
+# source files under threatx/ledger/ -- they never appeared in git status and
+# would have been missing from a clone.
+/data/
+/alerts/
+/ledger/
+/models/*/
+/bench/results/*.json
+/eval/results/*
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

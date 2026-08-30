@@ -32,6 +32,14 @@ jobs:
           python -m threatx.cli schema export
           git diff --exit-code threatx/contracts/schemas/
 
+      # FEATURES.md is generated from the registry so it cannot drift, which
+      # only works if something regenerates it. It was stale by one feature for
+      # three phases before anyone noticed.
+      - name: Feature documentation is current
+        run: |
+          python -m threatx.cli features
+          git diff --exit-code docs/FEATURES.md
+
       - name: Constraint compliance (brief a, b, c, e)
         run: |
           pytest tests/test_no_return_path.py tests/test_no_decryption.py -q

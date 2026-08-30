@@ -5,7 +5,7 @@
 PY := ./.venv/Scripts/python
 PCAP := data/demo.pcap
 
-.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema bench serve sweep-modes sweep-jitter demo-full docker-demo docker-down clean
+.PHONY: setup test lint demo pcap replay detect ledger-demo diode guards schema bench serve sweep-modes sweep-jitter federate demo-full docker-demo docker-down clean
 
 setup:
 	python -m venv .venv
@@ -62,6 +62,14 @@ docker-demo:
 
 docker-down:
 	docker compose down -v
+
+# Two enclaves, two captures, one shared C2 destination. The second site's
+# confidence rises because a peer independently committed the same indicator,
+# and neither site publishes an address the other could read.
+federate:
+	$(PY) -m threatx.cli synth --scenario synth/scenarios/site_b.yaml --out data/site_b.pcap
+	$(PY) -m threatx.cli detect --pcap data/site_b.pcap --out alerts/site_b.jsonl --show 0
+	$(PY) -m threatx.cli federate --site-a alerts/demo.jsonl --site-b alerts/site_b.jsonl
 
 guards:
 	$(PY) -m threatx.cli guards

@@ -1,0 +1,43 @@
+# A second site, watching the same C2 infrastructure from a different network.
+#
+# The point of the pairing is the destination. 185.203.116.44 appears here and
+# in demo.yaml, but on a different internal host from a different subnet, so
+# neither site's alerts reveal anything about the other's addressing. That is
+# what makes the corroboration worth having: two independent observations of the
+# same external indicator, from two networks that cannot query each other.
+#
+# Different seed, shorter, and fewer background families -- this is a peer feed,
+# not a second full demo.
+
+name: site_b
+seed: 4242
+duration_s: 300
+
+background:
+  enabled: [web, ntp, telemetry, updates, backup]
+  clients: 12
+  ntp_clients: 3
+  telemetry_agents: 4
+  update_checkers: 3
+  backup_hosts: 1
+
+episodes:
+  # The shared indicator. Different internal host, different period, different
+  # jitter -- only the destination is common.
+  - family: c2_beaconing
+    start_s: 40
+    end_s: 280
+    params:
+      src: "10.7.31.68"
+      dst: "185.203.116.44"
+      dport: 8080
+      period_s: 45
+      jitter_pct: 0.12
+      payload_bytes: 384
+
+  # Something this site sees and the first one does not, so the feed is not
+  # purely a mirror.
+  - family: dns_tunneling
+    start_s: 90
+    end_s: 240
+    params: {src: "10.7.31.90", domain: "cdn-metrics.link", qps: 6, label_bytes: 40}
