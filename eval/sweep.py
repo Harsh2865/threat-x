@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from eval.vantage import VantageFilter
 from threatx.config import load_config
 from threatx.contracts.enums import CaptureMode
 from threatx.ingest.pcap_replay import PcapReplaySource
@@ -64,47 +65,6 @@ class RunScore:
         return sorted({e.family for e in self.episodes})
 
 
-class _VantageFilter:
-    """Drops the half of the traffic the configured vantage cannot see.
-
-    Setting ``capture.mode`` alone does not simulate a one-directional tap: it
-    gates detectors and caps confidences, but every packet is still there. A
-    comparison run that way scores identical data three times and reports that
-    degradation costs nothing, which is worse than not running it. This removes
-    the packets for real, so the difference measured is the difference a
-    one-way vantage actually causes.
-    """
-
-    def __init__(self, inner, mode: CaptureMode, networks: list) -> None:
-        self.inner = inner
-        self.mode = mode
-        self.networks = networks
-        self.filtered = 0
-
-    @property
-    def stats(self):
-        return self.inner.stats
-
-    def _internal(self, ip: str) -> bool:
-        import ipaddress
-
-        try:
-            address = ipaddress.ip_address(ip)
-        except ValueError:
-            return False
-        return any(address in net for net in self.networks)
-
-    def observations(self):
-        for obs in self.inner.observations():
-            if self.mode is CaptureMode.EGRESS_ONLY and not self._internal(obs.src_ip):
-                self.filtered += 1
-                continue
-            if self.mode is CaptureMode.INGRESS_ONLY and not self._internal(obs.dst_ip):
-                self.filtered += 1
-                continue
-            yield obs
-
-
 def detect_capture(pcap: Path, manifest_path: Path, mode: CaptureMode, label: str) -> RunScore:
     """Run the engine over one capture and score it against its manifest."""
     from synth.manifest import Manifest
@@ -115,7 +75,7 @@ def detect_capture(pcap: Path, manifest_path: Path, mode: CaptureMode, label: st
     manifest = Manifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
 
     engine = DetectionEngine(cfg, sink=None, capture_sha256=None, ledger=None)
-    source = _VantageFilter(
+    source = VantageFilter(
         PcapReplaySource(
             path=pcap, pace=False, vantage=cfg.capture.vantage, fidelity=cfg.capture.fidelity
         ),
@@ -310,3 +270,8 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+#: The tests import this name; the implementation moved to eval/vantage.py
+#: once dataset extraction needed it too.
+_VantageFilter = VantageFilter

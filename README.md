@@ -10,13 +10,16 @@ classifies and scores cyber threats from that one-way stream alone — no probes
 no handshakes, no payload decryption, no path back — and publishes tamper-evident
 intelligence.
 
-> **Status: Phase 7 of 11 complete.** Ingest, decapsulation, the simulated data
-> diode, flow assembly and the constraint guards are built and tested, along with
-> the labelled traffic synthesiser, all three feature planes, the Tier-0 rule
-> detectors, the signed evidence ledger, a calibrated gradient-boosted classifier
-> with SHAP evidence, and specialist detectors for beaconing, DGA, DNS tunnelling
-> and encrypted sessions. The anomaly tier, correlation and dashboard follow — see
-> [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md).
+> **Status: Phases 0–10 complete, Phase 11 in progress.** Ingest, decapsulation,
+> the simulated data diode, flow assembly and the constraint guards; the labelled
+> traffic synthesiser, all three feature planes, and four detection tiers — rules,
+> a calibrated gradient-boosted classifier with SHAP evidence, specialist
+> detectors, unsupervised anomaly detection and kill-chain correlation; the signed
+> evidence ledger with cross-enclave indicator sharing; a read-only dashboard; and
+> the throughput and capture-mode measurement harnesses. Not done: cross-corpus
+> validation against a public capture, and the container image has never been
+> built. See [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md) and
+> [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
 
 ---
 
@@ -79,16 +82,21 @@ see rather than relabelling the same data. On `data/demo_full.pcap`:
 | ddos_slow_http | 1.00 | **0.00** | 1.00 |
 | ddos_udp_amplification | 1.00 | **0.00** | 1.00 |
 | ddos_syn_flood, dga_domain, dns_tunneling, both recon classes | 1.00 | 1.00 | 1.00 |
-| **benign false positives** | **0** | **117** | **234** |
+| **benign false positives** | **0** | **0** | **0** |
 
 The losses are the expected physics, which is the point of measuring rather than
 asserting them: an egress-only tap cannot see inbound floods aimed at hosts
 behind it, and an ingress-only tap cannot see a client checking in or moving
 data out. Nothing recovers a class the vantage genuinely cannot observe.
 
-Read the last row with the rest. Recall is only half the cost — a vantage that
-sees half a conversation also invents beacons out of ordinary periodic traffic,
-and that is the harder problem of the two.
+That last row was 0, 117 and 234 before the model was trained on degraded
+vantages as well as bidirectional ones. A model fitted only on complete
+conversations has never seen a feature marked unavailable, so behind a one-way
+tap it routes on a default branch it never learned and reports maximum
+confidence on no signal. Showing it those rows during training removed every
+false positive without costing a single class its recall.
+
+The losses that remain are the ones the vantage genuinely causes.
 
 ## Quick start
 

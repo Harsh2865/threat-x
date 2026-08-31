@@ -81,9 +81,18 @@ class Tier1Classifier(DetectorBase):
     requires_modes = ALL_MODES
     min_fidelity = Fidelity.FLOW_RECORD
 
-    def __init__(self, bundle: ModelBundle, emit_threshold: float = 0.55) -> None:
+    def __init__(
+        self,
+        bundle: ModelBundle,
+        emit_threshold: float = 0.55,
+        degraded_emit_threshold: float | None = None,
+    ) -> None:
         self.bundle = bundle
         self.emit_threshold = emit_threshold
+        self.degraded_emit_threshold = (
+            emit_threshold if degraded_emit_threshold is None else degraded_emit_threshold
+        )
+        self.withheld_degraded = 0
         self.classes = bundle.classes
         self._benign_index = (
             self.classes.index(ThreatClass.BENIGN.value)
@@ -111,10 +120,15 @@ class Tier1Classifier(DetectorBase):
         confidences = calibrated[np.arange(len(indices)), indices]
         return indices, confidences
 
-    def should_emit(self, class_index: int, confidence: float) -> bool:
+    def should_emit(self, class_index: int, confidence: float, degraded: bool = False) -> bool:
         if class_index == self._benign_index:
             return False
-        return confidence >= self.emit_threshold
+        floor = self.degraded_emit_threshold if degraded else self.emit_threshold
+        if confidence < floor:
+            if degraded and confidence >= self.emit_threshold:
+                self.withheld_degraded += 1
+            return False
+        return True
 
     def evidence(self, row: np.ndarray, class_index: int) -> list[Evidence]:
         """Top contributing features for the predicted class, from tree SHAP.

@@ -34,9 +34,10 @@ from pathlib import Path
 
 import numpy as np
 
+from eval.vantage import VantageFilter
 from synth.manifest import Manifest
 from threatx.config import Config
-from threatx.contracts.enums import ThreatClass
+from threatx.contracts.enums import CaptureMode, ThreatClass
 from threatx.features.extractor import FeatureExtractor
 from threatx.ingest.pcap_replay import PcapReplaySource
 from threatx.pipeline import Pipeline
@@ -95,11 +96,22 @@ class Dataset:
 
 
 def extract_rows(
-    pcap: str | Path, manifest: Manifest, config: Config
+    pcap: str | Path,
+    manifest: Manifest,
+    config: Config,
+    capture_mode: CaptureMode | None = None,
 ) -> tuple[
     list[list[float]], list[list[bool]], list[str], list[float], list[str], list[bool], list[str]
 ]:
     """Replay one capture and label every flow record it produces."""
+    if capture_mode is not None and capture_mode is not config.capture.mode:
+        # Both halves are needed. The filter decides which packets arrive; the
+        # mode on the config is what the flow table stamps onto each record and
+        # therefore what the availability mask keys on. Wrapping the source
+        # alone would drop the packets and still label every feature available,
+        # which is the opposite of the point.
+        config = config.model_copy(deep=True)
+        config.capture.mode = capture_mode
     extractor = FeatureExtractor(config)
     columns = extractor.column_names()
 
@@ -117,6 +129,8 @@ def extract_rows(
             return []
 
     source = PcapReplaySource(path=pcap, pace=False, fidelity=config.capture.fidelity)
+    if capture_mode is not None and capture_mode is not CaptureMode.BIDIRECTIONAL:
+        source = VantageFilter(source, capture_mode, config.capture_networks())
     with Pipeline(config, source, install_guards=False, extractor=_Adapter()) as pipe:
         for rec in pipe.records():
             row = extractor.on_flow(rec)
@@ -153,6 +167,11 @@ def build(
     cap_per_class: int | None = 20_000,
     drop_partial: bool = True,
     seed: int = 17,
+    vantages: tuple[CaptureMode, ...] = (
+        CaptureMode.BIDIRECTIONAL,
+        CaptureMode.EGRESS_ONLY,
+        CaptureMode.INGRESS_ONLY,
+    ),
 ) -> Dataset:
     """Build one dataset from (pcap, manifest) pairs."""
     extractor = FeatureExtractor(config)
@@ -169,19 +188,33 @@ def build(
 
     for pcap, manifest_path in captures:
         manifest = Manifest.read(manifest_path)
-        rows, masks, labels, times, groups, partials, sources = extract_rows(pcap, manifest, config)
-        all_rows.extend(rows)
-        all_masks.extend(masks)
-        all_labels.extend(labels)
-        # Captures are laid end to end on one timeline so a time-ordered split
-        # cannot accidentally interleave them.
-        all_times.extend(t + offset for t in times)
-        # Deliberately not prefixed with the capture: the same host address in
-        # two captures is the same simulated identity, and letting it appear on
-        # both sides of the split would be the leak this grouping exists to stop.
-        all_groups.extend(groups)
-        all_partial.extend(partials)
-        all_sources.extend(sources)
+        # Each capture is extracted once per vantage. Trained on bidirectional
+        # rows alone, the model never sees a feature marked unavailable, so
+        # LightGBM's default branch for a missing value is whatever the fitting
+        # happened to leave there. Deployed behind a one-way tap it then routes
+        # confidently on inputs it has no basis for: measured on demo_full under
+        # ingress_only, 159 false ddos_slow_http at 0.95 and 75 false dga_domain
+        # at 1.00, indistinguishable by score from the true ones. Showing it the
+        # degraded rows is what makes the missingness informative rather than
+        # arbitrary.
+        for vantage in vantages:
+            rows, masks, labels, times, groups, partials, sources = extract_rows(
+                pcap, manifest, config, vantage
+            )
+            all_rows.extend(rows)
+            all_masks.extend(masks)
+            all_labels.extend(labels)
+            # Captures are laid end to end on one timeline so a time-ordered
+            # split cannot accidentally interleave them.
+            all_times.extend(t + offset for t in times)
+            # Deliberately not prefixed with the capture or the vantage: the
+            # same host address is the same simulated identity everywhere, and
+            # letting it appear on both sides of the split would be the leak
+            # this grouping exists to stop. The three vantage views of one host
+            # must move together for the same reason.
+            all_groups.extend(groups)
+            all_partial.extend(partials)
+            all_sources.extend(sources)
         offset += manifest.duration_s + 1.0
 
     classes = sorted(set(all_labels) | {ThreatClass.BENIGN.value})

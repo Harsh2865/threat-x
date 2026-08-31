@@ -166,6 +166,7 @@ class BeaconDetector(DetectorBase):
         self._pairs: OrderedDict[tuple[str, str, int], PairHistory] = OrderedDict()
         self._internal = [ip_network(c, strict=False) for c in (internal_networks or [])]
         self.evictions = 0
+        self.withheld_degraded = 0
 
     def _is_internal(self, ip: str) -> bool:
         try:
@@ -206,7 +207,22 @@ class BeaconDetector(DetectorBase):
 
         if history.count < self.min_observations:
             return None
-        return self._score(src, dst, dport or 0, history)
+        hit = self._score(src, dst, dport or 0, history)
+
+        # The same floor the model path is held to on a degraded vantage, for
+        # the same reason: without the reverse direction, a host polling on a
+        # timer is not distinguishable from a check-in. The false positives
+        # measured on demo_full came from tier 1 rather than from here, so this
+        # gate is symmetry rather than a fix for those -- both paths that can
+        # raise this class should answer to the same bar.
+        if (
+            hit is not None
+            and rec.capture_mode is not CaptureMode.BIDIRECTIONAL
+            and hit.confidence < self.t["min_confidence_degraded"]
+        ):
+            self.withheld_degraded += 1
+            return None
+        return hit
 
     def _score(self, src: str, dst: str, dport: int, history: PairHistory) -> RuleHit | None:
         intervals = history.intervals_s()
@@ -303,11 +319,14 @@ def mode_confidence_cap(mode: CaptureMode) -> float:
 
     Measured by eval/sweep.py on data/demo_full.pcap: egress-only holds beacon
     recall at 1.00, ingress-only drops it to 0.00 along with exfiltration and
-    encrypted C2. What neither cap covers is precision -- the same run raises
-    117 benign false positives egress-only and 234 ingress-only against 0
-    bidirectional, because a vantage missing half the conversation makes
-    ordinary periodic traffic look like a check-in. The caps bound confidence,
-    not alert volume, and suppression is what has to carry that.
+    encrypted C2.
+
+    These caps are close to inert. Nothing in a degraded mode scores near them
+    -- the highest real beacon under egress_only is 0.835, well under the 0.93
+    below it -- so lowering one removes no false positive and only starts
+    costing true detections once it drops beneath the honest scores. Precision
+    at a one-way vantage is handled by `min_confidence_degraded` instead, which
+    is a floor and therefore actually binds.
     """
     if mode is CaptureMode.INGRESS_ONLY:
         return 0.60

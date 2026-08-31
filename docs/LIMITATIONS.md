@@ -8,7 +8,7 @@ worse than a weakness is a weakness someone else points out.
 This is the big one and everything else is smaller.
 
 Every row of training and test data came from `synth/`. The model has learned to
-recognise how this project writes attacks. Macro F1 0.9933 is evidence that the
+recognise how this project writes attacks. Macro F1 0.9737 is evidence that the
 pipeline is wired correctly end to end — features reach the model, labels line
 up, splits do not leak — and it is **not** evidence of real-world accuracy.
 
@@ -21,21 +21,25 @@ Until it is measured, nothing here supports a claim about real traffic.
 
 | Class | Test rows |
 |---|---|
-| `encrypted_c2` | 5 |
-| `c2_beaconing` | 12 |
-| `data_exfiltration` | 29 |
+| `encrypted_c2` | 10 |
+| `c2_beaconing` | 24 |
+| `data_exfiltration` | 58 |
 
-`encrypted_c2` also has only 8 training rows and is flagged as under-supported in
-the bundle manifest. An F1 of 1.0000 on five samples is noise. In practice the
+`encrypted_c2` also has only 16 training rows and is flagged as under-supported
+in the bundle manifest. An F1 of 1.0000 on ten samples is noise. In practice the
 specialist detectors carry these classes, not the Tier-1 model.
 
-`data_exfiltration` is the honest weak point among classes that *were* measured:
-0.8788 precision, 0.8010 PR-AUC. Roughly one verdict in eight is wrong.
+Two weak points among classes that *were* measured: `data_exfiltration`
+precision at 0.8788, roughly one verdict in eight wrong, and `dga_domain` recall
+at 0.6721. The second is the price of training on one-way vantages, where a DGA
+campaign is often only a handful of visible queries. Episode-level recall for it
+stays 1.00 at every vantage, so the campaign is still caught — but a third of
+its individual flows are not.
 
 ## Train and test overlap in time
 
 The leakage check reports zero shared hosts and zero shared groups, which is the
-property that matters most. It also reports `train_test_time_overlap_s: 1257.9`.
+property that matters most. It also reports `train_test_time_overlap_s: 1258.8`.
 The splits are grouped, not time-ordered. A model that has seen the same hour
 from a different host has an advantage a deployed model would not.
 
@@ -61,10 +65,11 @@ Measured, in `docs/EVALUATION.md`. Summary: `ingress_only` loses beaconing,
 exfiltration and encrypted C2 outright; `egress_only` loses inbound floods.
 Neither is recoverable — the packets are not there.
 
-Worse than the recall loss: false positives go from **0 bidirectional to 117
-egress-only and 234 ingress-only**. A vantage that sees half a conversation
-invents beacons out of ordinary periodic traffic. Confidence caps do not help
-with this; they bound certainty, not volume.
+False positives at a degraded vantage used to be far worse than the recall loss
+— 117 egress-only and 234 ingress-only against 0 bidirectional — because a model
+trained only on complete conversations routes missing features down a default
+branch it never learned. Training on one-way rows took all of those to zero.
+What remains is the recall loss, which nothing recovers.
 
 ## Performance
 

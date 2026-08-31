@@ -67,6 +67,10 @@ c2_beaconing:
   min_mean_bytes: 100             # NTP is 48 bytes and Modbus 12; a check-in is not
   max_size_mad: 0.25              # implant check-ins are near-identical in size
   max_confidence: 0.95
+  # Matches detect.degraded_emit_threshold, which is where the measured false
+  # positives actually came from. Kept here so the specialist path answers to
+  # the same bar as the model path rather than to whichever was patched last.
+  min_confidence_degraded: 0.70
   tracked_pairs: 200000
 
 dga_domain:

@@ -499,3 +499,57 @@ def test_client_hello_profiles_model_grease_correctly():
     for profile in ("go_implant", "custom_openssl"):
         hello = parse_client_hello(client_hello("example.com", profile, random.Random(1)))
         assert not hello.has_grease
+
+
+def test_a_degraded_vantage_is_held_to_a_higher_bar():
+    """A one-way tap cannot separate a check-in from a host polling on a timer,
+    so it fires on both. Measured on demo_full under egress_only: real beacons
+    score 0.745 to 0.835 and the false ones 0.570 to 0.646, and the floor sits
+    in the gap.
+    """
+    floor = THRESHOLDS["c2_beaconing"]["min_confidence_degraded"]
+    assert 0.646 < floor <= 0.745, "the floor must sit inside the measured gap"
+
+
+def test_the_mode_cap_is_above_anything_a_degraded_vantage_scores():
+    """The caps do not bind, which is why the floor exists. Lowering a cap
+    removes no false positive and only starts costing true detections."""
+    from threatx.detect.beacon import mode_confidence_cap
+
+    highest_real_egress_score = 0.835
+    assert mode_confidence_cap(CaptureMode.EGRESS_ONLY) > highest_real_egress_score
+
+
+def test_the_model_path_is_held_to_a_higher_bar_on_a_degraded_vantage():
+    """Where the measured false positives actually came from.
+
+    On demo_full under egress_only the model raised 31 false beaconing alerts
+    scoring 0.570 to 0.646, against real ones at 0.745 to 0.835. The floor sits
+    in that gap, and the per-mode confidence ceilings could not have helped: a
+    ceiling bounds how sure an alert claims to be, never whether it fires.
+    """
+    from threatx.detect.tier1_lgbm import Tier1Classifier
+
+    classifier = Tier1Classifier.__new__(Tier1Classifier)
+    classifier.emit_threshold = 0.55
+    classifier.degraded_emit_threshold = 0.70
+    classifier.withheld_degraded = 0
+    classifier._benign_index = 0
+
+    # A false positive from the measured range.
+    assert classifier.should_emit(3, 0.646, degraded=True) is False
+    assert classifier.withheld_degraded == 1
+    # A real detection from the measured range survives it.
+    assert classifier.should_emit(3, 0.745, degraded=True) is True
+    # Bidirectional is untouched: the same score still emits.
+    assert classifier.should_emit(3, 0.646, degraded=False) is True
+    # Benign never emits, whatever the vantage.
+    assert classifier.should_emit(0, 0.99, degraded=False) is False
+
+
+def test_a_degraded_floor_below_the_normal_one_would_be_meaningless():
+    """Config allows it, so the relationship is asserted where it matters."""
+    from threatx.config import load_config
+
+    cfg = load_config("config/threatx.yaml")
+    assert cfg.detect.degraded_emit_threshold >= cfg.detect.emit_threshold

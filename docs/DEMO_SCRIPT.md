@@ -18,7 +18,7 @@ alerts and ledger, and takes several minutes. Then start the dashboard alone:
 
 Checklist:
 
-- [ ] `alerts/demo.jsonl` exists and the run reported 36 alerts
+- [ ] `alerts/demo.jsonl` exists and the run reported 37 alerts
 - [ ] `alerts/demo.incidents.jsonl` has one multi-stage incident
 - [ ] Dashboard loads at `http://127.0.0.1:8080` with tiles populated
 - [ ] `bench/results/` has a recent run for the throughput tile
@@ -50,7 +50,7 @@ Dashboard, Live and Alerts tabs.
 
 > Twelve classes, each alert carrying severity, calibrated confidence and
 > detection latency. Ten thousand alerts about one flood is not detection, so
-> repeats fold: 36 alerts here, 282,093 repeats suppressed and counted rather
+> repeats fold: 37 alerts here, 282,093 repeats suppressed and counted rather
 > than hidden.
 
 Point at throughput: **184,000 packets/second parsing, 7,300 detecting, 5,861
@@ -98,8 +98,13 @@ Pre-run this; show the stored table rather than waiting on it.
 
 > Same capture, three vantages, packets actually removed. Ingress-only loses
 > beaconing, exfiltration and encrypted C2 outright. Egress-only loses inbound
-> floods. And false positives go from zero to 117 and 234 — a vantage that sees
-> half a conversation starts inventing beacons out of ordinary traffic.
+> floods. Those classes are gone because the evidence is not at that vantage,
+> and nothing recovers them.
+>
+> False positives stay at zero in all three. They did not used to: a model
+> trained only on complete conversations was raising 117 and 234, at maximum
+> confidence, because it had never seen a feature marked unavailable. We train
+> on one-way traffic now.
 >
 > We are showing you the losses because a system that cannot tell you what it
 > can no longer see is worse than one that sees less.
@@ -108,9 +113,12 @@ This is the beat that wins technical panels. Rehearse it most.
 
 ## 6:30–7:15 — Evaluation, honestly
 
-> Macro F1 0.9933 — and that number measures our synthesiser, not your network.
-> Three classes have fewer than thirty test rows, so their scores mean nothing.
-> We have not run cross-corpus validation yet. There will be a drop when we do.
+> Macro F1 0.9737 — and that number measures our synthesiser, not your network.
+> It used to be 0.9933, and it went down on purpose: we added one-way vantage
+> data to training, which is harder and which took degraded-mode false positives
+> from 351 to zero. Three classes have fewer than sixty test rows, so their
+> scores mean nothing. We have not run cross-corpus validation. There will be a
+> drop when we do.
 
 ## 7:15–8:00 — Limits and next steps
 

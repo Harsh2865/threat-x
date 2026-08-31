@@ -160,7 +160,15 @@ class DetectionEngine:
         # The rule tier is a complete detector on its own, so a missing or
         # unreadable bundle degrades the system rather than stopping it.
         bundle = load_bundle(latest_bundle(model_dir or "models"))
-        self.tier1 = Tier1Classifier(bundle, config.detect.emit_threshold) if bundle else None
+        self.tier1 = (
+            Tier1Classifier(
+                bundle,
+                config.detect.emit_threshold,
+                config.detect.degraded_emit_threshold,
+            )
+            if bundle
+            else None
+        )
         self.batcher = Tier1Batcher(self.tier1) if self.tier1 else None
         self.model_bundle = bundle.name if bundle else None
         self.model_registry_root = bundle.registry_root if bundle else None
@@ -285,7 +293,7 @@ class DetectionEngine:
         out: list[Alert] = []
         for context, index, confidence, vector in scored:
             row, now_ns, evidence_start_ns = context
-            if not self.tier1.should_emit(index, confidence):
+            if not self.tier1.should_emit(index, confidence, self.degraded):
                 continue
             try:
                 threat_class = ThreatClass(self.tier1.classes[index])

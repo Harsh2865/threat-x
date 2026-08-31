@@ -122,6 +122,13 @@ class DetectConfig(_Strict):
         ]
     )
     emit_threshold: float = Field(default=0.55, ge=0, le=1)
+    # A one-way vantage cannot see half of each conversation, so the model
+    # scores ordinary periodic traffic the same way it scores a check-in.
+    # Measured on demo_full under egress_only: real beacons score 0.745 to
+    # 0.835 and the false ones 0.570 to 0.646, so a higher bar for a degraded
+    # vantage separates them where the per-mode confidence ceilings cannot --
+    # a ceiling bounds how sure an alert claims to be, never whether it fires.
+    degraded_emit_threshold: float = Field(default=0.70, ge=0, le=1)
     beacon_min_observations: int = 12
 
 
