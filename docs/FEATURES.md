@@ -42,6 +42,14 @@
 | `fin_fwd` | A | int | count | all | flow_record | FIN count, fwd |
 | `fin_rev` | A | int | count | all | flow_record | FIN count, rev |
 | `flow_age_s` | A | float | s | all | flow_record | how long the flow has been open across all windows |
+| `graph_bridging` | B | float | ratio | all | flow_record | local stand-in for betweenness: peers that do not know each other |
+| `graph_clustering` | B | float | ratio | all | flow_record | how much this host's peers talk to each other; user traffic clusters, scans do not |
+| `graph_degree_ratio` | B | float | ratio | all | flow_record | outbound against inbound degree; a scanner talks to many and is talked to by none |
+| `graph_in_degree` | B | float | count | all | flow_record | distinct hosts that contacted this source |
+| `graph_mutual_frac` | B | float | ratio | bidirectional | flow_record | share of peers that talked back |
+| `graph_new_peer_frac` | B | float | ratio | all | flow_record | share of this host's flows that reached a first-time peer |
+| `graph_out_degree` | B | float | count | all | flow_record | distinct hosts this source contacted |
+| `graph_peer_reuse` | B | float | ratio | all | flow_record | contacts per distinct peer; beaconing repeats, scanning does not |
 | `handshake_completed` | A | bool | bool | bidirectional | flow_record | SYN seen in both directions |
 | `iat_cv_fwd` | A | float | ratio | all | full_packet | inter-arrival coefficient of variation, fwd; low means periodic |
 | `iat_cv_rev` | A | float | ratio | all | full_packet | inter-arrival coefficient of variation, rev; low means periodic |

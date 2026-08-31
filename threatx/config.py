@@ -94,6 +94,11 @@ class SketchConfig(_Strict):
     #: Per-host baselines are meaningless before this, so dependent alerts are
     #: suppressed while warming.
     warmup_s: int = 300
+    #: Communication graph working set. A gateway sees far more addresses than
+    #: this over a long run; both are LRU bounds and evictions are counted, so
+    #: the graph is a window on recent structure rather than the whole history.
+    graph_nodes: int = 50_000
+    graph_peers: int = 256
 
 
 class SeverityConfig(_Strict):

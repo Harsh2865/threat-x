@@ -55,6 +55,18 @@ from a different host has an advantage a deployed model would not.
   Measured: peak ratio 16.7 clean, 6.2 at 10% jitter, 2.9 at 20%, against 2.8
   for Poisson arrivals. It is weighted at 0.10 in the regularity score for that
   reason, and the test records the limit rather than hiding it.
+- **Graph features under a spoofed flood.** The communication graph is keyed on
+  host identity, and a spoofed flood invents a source address per packet. On
+  `demo_full` that evicted 132,917 nodes against a 50,000 working set, pushing
+  real hosts out. Raising the cap spends memory on addresses that never existed
+  rather than fixing it. `stats()["node_evictions"]` reports the pressure.
+- **Four of the eight graph features are inert on current captures.**
+  `in_degree`, `degree_ratio` and `mutual_frac` are attributed to the flow
+  initiator, which is almost never itself initiated to; `clustering` measures
+  whether a host's peers talk to each other, which is an east-west property the
+  client-to-server demo traffic does not contain. `bridging` then reduces to a
+  rescaled `out_degree`. They measure real phenomena that this capture lacks —
+  which is not the same as being shown to work.
 - **Anything below the alert budget.** The anomaly tier caps itself per rolling
   hour. On the demo capture it withheld 324 candidates. Those are not examined;
   the count is reported so the omission is visible.
@@ -73,8 +85,9 @@ What remains is the recall loss, which nothing recovers.
 
 ## Performance
 
-- **Detection is ~7,300 packets/second** on benign traffic and **~2,900** on
-  attack-dense traffic, on a 16-core machine. The parse stage does 184,000. The
+- **Detection is ~9,900 packets/second** on benign traffic, and roughly two and
+  a half times slower on attack-dense traffic, on a 16-core machine. The parse
+  stage does 182,000. The
   gap is the honest cost of running detectors, and the low number is the one
   that describes the system.
 - **"CPU" in the bench table is cores' worth of CPU time per wall-second, not a

@@ -101,6 +101,15 @@ Extraction now runs each capture once per vantage, so missingness is something
 the model has learned rather than something it improvises. Every false positive
 in the table above went to zero and no class lost recall.
 
+**What that zero counts.** The row counts alerts on hosts the manifest lists as
+benign or as hard negatives. Counted more broadly -- any alert on a host that is
+not an attacker -- there are 4 bidirectional, 4 egress-only and 5 ingress-only,
+every one of them `anomaly_unclassified` on a background host the manifest names
+neither way. That count is the same with a full vantage as with a degraded one,
+so it is not something a one-way tap causes: it is the unsupervised tier doing
+what it exists to do, within its hourly budget, on traffic no label was written
+for. The named classes are at zero under both definitions.
+
 The `detect.degraded_emit_threshold` floor of 0.70 predates that retrain and is
 kept as defence in depth. It costs no recall here, but the augmented model is
 what is doing the work.

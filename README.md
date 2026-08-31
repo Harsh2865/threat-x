@@ -31,10 +31,10 @@ packet fidelity. Produced by `make bench`, not estimated:
 
 | Stage | Measured | Includes | CPU |
 |---|---|---|---|
-| Ingest + parse | **184,000 pkt/s ≈ 1,320 Mbps** | pcap read, encapsulation decode, header parse | 0.94 |
-| Flow assembly | **93,000 pkt/s ≈ 666 Mbps** | the above, plus canonical keying and per-flow accumulators | 1.00 |
-| **End to end, detecting** | **7,300 pkt/s ≈ 52 Mbps** | the above, plus feature planes and every detector tier | 14.8 |
-| **Sustained under paced load** | **5,861 pkt/s ≈ 42 Mbps** | full detection, replay ramped until it stopped keeping up | — |
+| Ingest + parse | **182,000 pkt/s ≈ 1,303 Mbps** | pcap read, encapsulation decode, header parse | 1.00 |
+| Flow assembly | **89,000 pkt/s ≈ 638 Mbps** | the above, plus canonical keying and per-flow accumulators | 0.98 |
+| **End to end, detecting** | **9,900 pkt/s ≈ 71 Mbps** | the above, plus feature planes and every detector tier | 14.5 |
+| **Sustained under paced load** | **5,992 pkt/s ≈ 43 Mbps** | full detection, replay ramped until it stopped keeping up | — |
 
 Read that table downwards, not across. Parsing is an order of magnitude cheaper
 than detecting, so the parse figure is the one worth quoting only if you say
@@ -51,10 +51,14 @@ So this is a 16-core figure, not a single-core one, and it will not divide
 evenly onto smaller hardware.
 
 **These are benign-traffic figures, and attack traffic is heavier.** The same
-harness on an attack-dense capture measures 2,900 pkt/s detecting, against 7,300
-here — roughly two and a half times slower, because attacks produce dense short
-flows and every one of them is scored. Quote the benign number as the idle rate,
-not as the worst case.
+harness on an attack-dense capture measures roughly two and a half times slower,
+because attacks produce dense short flows and every one of them is scored. Quote
+the benign number as the idle rate, not as the worst case.
+
+Detection got *faster* between measurements — 7,300 to 9,900 — while gaining the
+graph feature plane. Training on one-way vantages produced a model that stops at
+62 boosting iterations instead of 500, and the inference saved more than the new
+features cost.
 
 **The sustained figure is a lag knee, not a drop knee.** Replaying from a file,
 the pipeline never loses a packet when it falls behind — the reader simply

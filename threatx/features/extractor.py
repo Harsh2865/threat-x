@@ -18,6 +18,7 @@ from threatx.contracts.flow import FlowKey, FlowRecord
 from threatx.contracts.observation import Observation
 from threatx.features.plane_a import FLOW_FEATURE_NAMES, availability_mask, flow_features
 from threatx.features.plane_b.entities import EntityTracker, SourceFeatures, VictimFeatures
+from threatx.features.plane_b.graph import CommunicationGraph
 from threatx.features.plane_c.dns import DnsTracker
 from threatx.features.plane_c.tls import TlsTracker
 
@@ -51,6 +52,10 @@ class FeatureExtractor:
 
     def __init__(self, config: Config) -> None:
         self.config = config
+        self.graph = CommunicationGraph(
+            node_capacity=config.sketches.graph_nodes,
+            peer_capacity=config.sketches.graph_peers,
+        )
         self.entities = EntityTracker(
             window_s=float(config.sketches.windows_s[0]),
             entropy_topk=config.sketches.entropy_topk,
@@ -98,6 +103,31 @@ class FeatureExtractor:
             rec.splt_valid,
         )
         unavailable = {n for n, ok in zip(FLOW_FEATURE_NAMES, mask, strict=True) if not ok}
+
+        # The flow key is canonically ordered so either direction produces the
+        # same identity, which is what makes it a key and exactly what an
+        # adjacency needs not to use: fed the key's own order, in-degree and
+        # out-degree would be assigned by address sort. Direction comes from the
+        # initiator, and when it could not be inferred the graph is left alone
+        # rather than given a guess.
+        initiator_is_a = rec.initiator != "b"
+        graph_src = rec.key.ip_a if initiator_is_a else rec.key.ip_b
+        graph_dst = rec.key.ip_b if initiator_is_a else rec.key.ip_a
+        graph = self.graph.observe(graph_src, graph_dst, rec.last_seen_ns)
+        values.update(
+            {
+                "graph_out_degree": graph.out_degree,
+                "graph_in_degree": graph.in_degree,
+                "graph_degree_ratio": graph.degree_ratio,
+                "graph_new_peer_frac": graph.new_peer_frac,
+                "graph_peer_reuse": graph.peer_reuse,
+                "graph_clustering": graph.clustering,
+                "graph_bridging": graph.bridging,
+                "graph_mutual_frac": graph.mutual_frac,
+            }
+        )
+        if rec.capture_mode is not CaptureMode.BIDIRECTIONAL:
+            unavailable.add("graph_mutual_frac")
 
         values.update(
             {
@@ -188,11 +218,54 @@ _SOURCE_COLUMNS: tuple[tuple[str, str, str, str], ...] = (
     ("src_egress_zscore", "float", "upload volume against this host's own baseline", "sigma"),
 )
 
+#: Graph position. Separate from the source columns because two of them are only
+#: meaningful when both directions are visible, and the registry has to say so.
+_GRAPH_COLUMNS: tuple[tuple[str, str, str, str], ...] = (
+    ("graph_out_degree", "float", "distinct hosts this source contacted", "count"),
+    ("graph_in_degree", "float", "distinct hosts that contacted this source", "count"),
+    (
+        "graph_degree_ratio",
+        "float",
+        "outbound against inbound degree; a scanner talks to many and is talked to by none",
+        "ratio",
+    ),
+    (
+        "graph_new_peer_frac",
+        "float",
+        "share of this host's flows that reached a first-time peer",
+        "ratio",
+    ),
+    (
+        "graph_peer_reuse",
+        "float",
+        "contacts per distinct peer; beaconing repeats, scanning does not",
+        "ratio",
+    ),
+    (
+        "graph_clustering",
+        "float",
+        "how much this host's peers talk to each other; user traffic clusters, scans do not",
+        "ratio",
+    ),
+    (
+        "graph_bridging",
+        "float",
+        "local stand-in for betweenness: peers that do not know each other",
+        "ratio",
+    ),
+)
+
+#: Needs both directions to mean anything -- a one-way vantage drives it to zero
+#: for reasons that have nothing to do with the host.
+_GRAPH_BIDI_COLUMNS: tuple[tuple[str, str, str, str], ...] = (
+    ("graph_mutual_frac", "float", "share of peers that talked back", "ratio"),
+)
+
 
 def _register_source_features() -> None:
     from threatx.contracts.features import FeatureSpec
 
-    for name, dtype, desc, unit in _SOURCE_COLUMNS:
+    for name, dtype, desc, unit in _SOURCE_COLUMNS + _GRAPH_COLUMNS:
         if name in REGISTRY:
             continue
         REGISTRY.register(
@@ -203,6 +276,21 @@ def _register_source_features() -> None:
                 description=desc,
                 unit=unit,
                 min_fidelity=Fidelity.FLOW_RECORD,
+            )
+        )
+
+    for name, dtype, desc, unit in _GRAPH_BIDI_COLUMNS:
+        if name in REGISTRY:
+            continue
+        REGISTRY.register(
+            FeatureSpec(
+                name=name,
+                plane="B",
+                dtype=dtype,
+                description=desc,
+                unit=unit,
+                min_fidelity=Fidelity.FLOW_RECORD,
+                valid_modes=frozenset({CaptureMode.BIDIRECTIONAL}),
             )
         )
 
