@@ -17,6 +17,24 @@ CIC-IDS2017 or CTU-13 and reporting the drop. The datasets are not present and
 the build environment has no network access to fetch them. There will be a drop.
 Until it is measured, nothing here supports a claim about real traffic.
 
+## The false positive rate on real traffic is not deployable
+
+Thirty alerts in ten minutes of ordinary browsing, eight of them CRITICAL --
+around 186 an hour, on traffic containing no attacks at all. An analyst would
+stop reading them inside a day.
+
+The zero we report on `benign_600.pcap` is measured against our own synthetic
+benign traffic, and that traffic is far cleaner than a real workstation. Both
+numbers are in `docs/EVALUATION.md`; the real one is the one that describes
+deployability.
+
+Worse, the obvious fix does not work. Training on the real capture as benign
+hard negatives destroyed `data_exfiltration` and `dga_domain` outright, because
+real browsing occupies the same feature space as our synthetic versions of both.
+That is a statement about the synthesiser, not about the retrain: those two
+attack classes are not distinguishable from ordinary traffic, and the synthetic
+metrics could never have shown it.
+
 ## Three classes have no meaningful measurement
 
 | Class | Test rows |
@@ -66,7 +84,9 @@ from a different host has an advantage a deployed model would not.
   whether a host's peers talk to each other, which is an east-west property the
   client-to-server demo traffic does not contain. `bridging` then reduces to a
   rescaled `out_degree`. They measure real phenomena that this capture lacks —
-  which is not the same as being shown to work.
+  which is not the same as being shown to work. The trained booster puts the
+  whole plane at 3.86% of total gain, of which `out_degree` is 3.27% and
+  `new_peer_frac` 0.40%; `clustering` was split on zero times.
 - **Anything below the alert budget.** The anomaly tier caps itself per rolling
   hour. On the demo capture it withheld 324 candidates. Those are not examined;
   the count is reported so the omission is visible.
@@ -102,12 +122,15 @@ What remains is the recall loss, which nothing recovers.
 ## Operational
 
 - **A missing model bundle is silent.** `load_bundle` returns `None` and the
-  system degrades to rules by design. Bundles are gitignored, so a fresh clone
-  runs on rules alone and looks like it is working. The health screen is the
-  only place this shows.
-- **The Docker image is untested.** `docker-compose.yml` validates, but the
-  daemon was not running in the build environment, so the image has never been
-  built and `make docker-demo` has never run.
+  system degrades to rules by design, so an absent bundle looks like normal
+  operation and only the health screen shows otherwise. The current bundle is
+  committed for exactly this reason; the failure mode still applies to anyone
+  who deletes or replaces it.
+- **The Docker image builds and runs; the full compose topology has not been
+  exercised end to end.** `threatx:local` builds, and `version` and `guards`
+  both run inside it, so the constraint policy is enforced in the container as
+  well. Bringing all six services up together and driving a demo through them
+  has not been done.
 - **The dashboard polls a file.** Up to one poll interval of latency, and it
   reads a completed or in-progress run rather than being pushed to by the
   engine. That is deliberate — a dashboard must not be able to stall the

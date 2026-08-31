@@ -382,3 +382,40 @@ def test_anomaly_is_scored_before_it_joins_the_baseline():
         return [tracker.observe_flow(r) for r in spike.flush()][-1].egress_zscore
 
     assert score(600_000) > score(60_000), "a bigger anomaly must not score lower"
+
+
+def test_rates_are_not_computed_over_a_microsecond_window():
+    """Two packets a microsecond apart is one inter-arrival gap, not a rate.
+
+    Real captures are full of back-to-back packets; the synthesiser never
+    produced them, so an unfloored quotient reported two million packets per
+    second on live traffic and read as a vertical scan.
+    """
+    from threatx.contracts.observation import Observation
+    from threatx.features.plane_a import flow_features
+    from threatx.flow.table import FlowTable
+
+    def packet(ts_ns: int) -> Observation:
+        return Observation(
+            ts_ns=ts_ns,
+            wall_ns=0,
+            src_ip="10.0.0.1",
+            dst_ip="10.0.0.2",
+            src_port=40000,
+            dst_port=443,
+            proto=6,
+            ip_version=4,
+            l3_len=100,
+            tcp_flags=0x18,
+            ttl=64,
+        )
+
+    table = FlowTable(active_timeout_s=1e6, idle_timeout_s=1e6)
+    table.add(packet(0))
+    table.add(packet(1_000))  # one microsecond later
+    rec = table.flush()[0]
+
+    values = flow_features(rec)
+    assert values["duration_s"] < 0.001, "the window really is sub-millisecond"
+    assert values["pkts_per_s"] <= 2_000, f"unfloored rate: {values['pkts_per_s']}"
+    assert values["bytes_per_s"] <= 200_000

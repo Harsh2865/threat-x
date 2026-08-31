@@ -211,11 +211,26 @@ class FingerprintRarity:
         self.total += 1
 
     def rarity(self, fp: str) -> float:
-        """0 for a fingerprint everybody uses, approaching 1 for a unique one."""
+        """0 for a fingerprint pulling its weight, approaching 1 for an outlier.
+
+        Measured against the share a fingerprint would hold if all of them were
+        used equally, not against the total. `1 - seen/total` is a share, and on
+        a real network -- where browsers, updaters, phones and every embedded
+        TLS library each bring their own -- a perfectly ordinary fingerprint
+        holds a small share and scores as rare. Against a live capture that put
+        Cloudflare at 0.90 and fired encrypted_c2 on it. The synthesiser used
+        few fingerprints, so the flaw never showed there.
+        """
         if self.total < self.min_observations:
             return 0.0
         seen = self.counts.get(fp, 0)
-        return 1.0 - (seen / self.total)
+        if seen == 0:
+            # Never observed here at all, which is as rare as it gets. Checked
+            # before the share arithmetic: a population holding one fingerprint
+            # makes that one ordinary, not every other one ordinary too.
+            return 1.0
+        expected = self.total / len(self.counts)
+        return max(0.0, 1.0 - (seen / expected))
 
 
 class TlsTracker:

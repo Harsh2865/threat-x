@@ -24,7 +24,6 @@ CLAUDE.md
 /data/
 /alerts/
 /ledger/
-/models/*/
 /bench/results/*.json
 /eval/results/*
 .pytest_cache/
@@ -33,3 +32,9 @@ CLAUDE.md
 
 # Golden test captures ARE committed -- they are fixtures, not output.
 !tests/data/*.pcap
+
+# Trained model bundles ARE committed. They were excluded, which meant a clone
+# got rules-only detection that looks like it is working: load_bundle returns
+# None by design and the system degrades silently. Every metric in docs/ comes
+# from a bundle, so the bundle ships with them. `threatx train` is how it was
+# produced and stays documented in docs/MODEL_CARD.md.

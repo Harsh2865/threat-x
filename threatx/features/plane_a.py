@@ -14,6 +14,10 @@ from threatx.contracts.features import REGISTRY, FeatureSpec, FeatureVector
 from threatx.contracts.flow import DirectionStats, FlowRecord
 
 NS = 1_000_000_000
+
+#: Shortest window a per-second rate is computed over. Below this the quotient
+#: says more about clock resolution than about traffic.
+MIN_RATE_WINDOW_S = 0.001
 SPLT_N = 20
 
 _BIDI_ONLY = frozenset({CaptureMode.BIDIRECTIONAL})
@@ -304,11 +308,17 @@ def flow_features(rec: FlowRecord) -> dict[str, float]:
 
     duration = rec.duration_ns / NS
     out["duration_s"] = duration
+    # A rate needs a window long enough to have measured something. Two packets
+    # a microsecond apart is not two million packets a second, it is one
+    # inter-arrival gap extrapolated by a factor of a million -- and on real
+    # traffic that reads as a vertical scan. Synthetic captures never produced
+    # sub-millisecond flows, so this only appeared against a live capture.
+    rate_window = max(duration, MIN_RATE_WINDOW_S)
     out["flow_age_s"] = rec.flow_age_ns / NS
     out["packets"] = rec.packets
     out["bytes_total"] = rec.bytes_total
-    out["bytes_per_s"] = rec.bytes_total / duration if duration > 0 else 0.0
-    out["pkts_per_s"] = rec.packets / duration if duration > 0 else 0.0
+    out["bytes_per_s"] = rec.bytes_total / rate_window if duration > 0 else 0.0
+    out["pkts_per_s"] = rec.packets / rate_window if duration > 0 else 0.0
 
     ratio = rec.bytes_ratio_out_in
     out["bytes_ratio_out_in"] = ratio if ratio is not None else 0.0

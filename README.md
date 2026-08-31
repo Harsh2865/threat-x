@@ -16,9 +16,10 @@ intelligence.
 > a calibrated gradient-boosted classifier with SHAP evidence, specialist
 > detectors, unsupervised anomaly detection and kill-chain correlation; the signed
 > evidence ledger with cross-enclave indicator sharing; a read-only dashboard; and
-> the throughput and capture-mode measurement harnesses. Not done: cross-corpus
-> validation against a public capture, and the container image has never been
-> built. See [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md) and
+> the throughput and capture-mode measurement harnesses. Validated once against
+> real traffic: CTU-13 scenario 1, below. Not done: the remaining twelve CTU-13
+> scenarios, and the compose topology has not been driven end to end. See
+> [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md) and
 > [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
 
 ---
@@ -101,6 +102,37 @@ confidence on no signal. Showing it those rows during training removed every
 false positive without costing a single class its recall.
 
 The losses that remain are the ones the vantage genuinely causes.
+
+## Against real traffic
+
+Everything above measures our own synthesiser. This does not.
+
+Trained purely on synthetic traffic, tested against **CTU-13 scenario 1** — the
+Neris botnet, captured at CVUT in 2011, fourteen years before this code existed:
+
+| Host population | Alerts |
+|---|---|
+| botnet — known infected | **461** |
+| normal — curated benign | **2** |
+| background — unlabelled | 64 (unscored) |
+
+The infected host was detected, 1 of 1, and the classes line up with what Neris
+actually does: 247 `c2_beaconing`, 76 `dga_domain`, 9 `encrypted_c2`.
+
+Read it with its limits, which are in
+[`docs/EVALUATION.md`](docs/EVALUATION.md): the capture is bot-side rather than
+gateway-side, scoring is per host rather than per flow, background hosts are
+unlabelled rather than known-clean, and twelve further scenarios remain unrun.
+One scenario is evidence, not a general accuracy claim.
+
+**And the other half of the real-traffic picture is not good.** Ten minutes of
+ordinary browsing, containing no attacks, produced **30 alerts** — about 186 an
+hour. The zero reported on the synthetic benign capture does not survive contact
+with a real workstation, and training on the real capture to fix it destroyed two
+attack classes instead. Both results, and why, are in
+[`docs/EVALUATION.md`](docs/EVALUATION.md) and
+[`docs/LIMITATIONS.md`](docs/LIMITATIONS.md). We would rather state that than
+lead with the synthetic zero.
 
 ## Quick start
 

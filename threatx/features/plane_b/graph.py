@@ -46,6 +46,13 @@ this capture, not because they were observed to work. On traffic containing
 internal east-west movement clustering and mutual_frac would separate; nothing
 here demonstrates that they do.
 
+The trained booster agrees, and its numbers are the sharper version of the
+above. The plane accounts for 3.86% of total gain, of which out_degree alone is
+3.27% and new_peer_frac 0.40%; the remaining six contribute 0.19% between them.
+clustering was split on zero times and mutual_frac scores 0.000% gain across 374
+splits. So two features do the work and the rest are carried on the argument
+that this capture is not the deployment.
+
 One further limit, and it is structural rather than a tuning problem. That same
 run evicted 132,917 nodes against a 50,000 capacity: a spoofed SYN flood invents
 a fresh source address per packet, and every one of them becomes a node that
@@ -147,9 +154,13 @@ class CommunicationGraph:
         out_degree = len(node.out_peers)
         in_degree = len(node.in_peers)
         contacts = sum(node.out_peers.values())
-        # Once per row: this is the expensive one, and bridging is derived from
-        # it rather than recomputing it.
-        clustering = self._clustering(node)
+        # The expensive one, and measured at 0.000% gain with zero splits in
+        # the trained booster -- the model never once branched on it. It is kept
+        # because it measures east-west structure this capture does not contain,
+        # but it is not paid for on rows where it cannot be non-zero: fewer than
+        # three peers cannot form a triangle, and that is most rows here, where
+        # floods and single-exchange flows dominate.
+        clustering = self._clustering(node) if len(node.out_peers) >= 3 else 0.0
 
         return GraphFeatures(
             entity=host,

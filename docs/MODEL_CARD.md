@@ -8,10 +8,10 @@ explanation of which features drove the verdict.
 
 | | |
 |---|---|
-| Bundle | `models/lgbm_2026-08-30_6fb3284` |
+| Bundle | `models/lgbm_2026-08-31_2d40b9f` |
 | Objective | `multiclass`, gbdt |
 | Hyperparameters | 63 leaves, learning rate 0.05, `min_data_in_leaf` 20, feature fraction 0.8, bagging fraction 0.8 freq 1 |
-| Iterations | 62 |
+| Iterations | 73 |
 | Features | Per-flow vector, unavailable features passed as NaN (never 0.0) |
 | Calibration | Per-class isotonic, one-vs-rest, stored as JSON breakpoints |
 | Explanation | Tree SHAP, top 4 contributing features per alert |
@@ -49,17 +49,17 @@ question than the deployed one.
 
 ## Measured performance
 
-Macro F1 **0.9737**, weighted F1 **0.9879** on the held-out test set.
+Macro F1 **0.9807**, weighted F1 **0.9916** on the held-out test set.
 
 | Class | Support | Precision | Recall | F1 |
 |---|---|---|---|---|
-| benign | 3395 | 0.9158 | 0.9962 | 0.9543 |
+| benign | 3395 | 0.9429 | 0.9926 | 0.9671 |
 | c2_beaconing | 24 | 1.0000 | 1.0000 | 1.0000 |
 | data_exfiltration | 58 | 0.8788 | 1.0000 | 0.9355 |
-| ddos_slow_http | 6166 | 0.9994 | 0.9987 | 0.9990 |
+| ddos_slow_http | 6166 | 0.9974 | 1.0000 | 0.9987 |
 | ddos_syn_flood | 4000 | 0.9990 | 1.0000 | 0.9995 |
 | ddos_udp_amplification | 4072 | 1.0000 | 1.0000 | 1.0000 |
-| dga_domain | 924 | 1.0000 | **0.6721** | 0.8039 |
+| dga_domain | 924 | 1.0000 | **0.7792** | 0.8759 |
 | dns_tunneling | 5922 | 1.0000 | 1.0000 | 1.0000 |
 | encrypted_c2 | 10 | 1.0000 | 1.0000 | 1.0000 |
 | recon_horizontal_scan | 600 | 0.9950 | 1.0000 | 0.9975 |
@@ -68,9 +68,11 @@ Macro F1 **0.9737**, weighted F1 **0.9879** on the held-out test set.
 
 Expected calibration error is at most 0.0243 across calibrated classes.
 
-**These numbers are worse than the previous model's and the model is better.**
-Before vantage augmentation: macro F1 0.9933, `dga_domain` recall 1.0000, max
-ECE 0.0007. The test set now includes rows where half the conversation is
+**These numbers are worse than the pre-augmentation model's and the model is
+better.** Before vantage augmentation: macro F1 0.9933, `dga_domain` recall
+1.0000, max ECE 0.0007. Adding the communication graph plane recovered part of
+the gap — macro F1 0.9737 to 0.9807 and `dga_domain` recall 0.6721 to 0.7792 —
+so the remaining distance is what a one-way vantage genuinely costs. The test set now includes rows where half the conversation is
 genuinely absent, and many of those are not classifiable from what remains — a
 DGA campaign seen from one side is often a handful of queries. Meanwhile episode
 recall for `dga_domain` is 1.00 at every vantage and degraded-mode false
@@ -133,8 +135,15 @@ it. Swap either afterwards and the chain no longer verifies.
 ./.venv/Scripts/python -m threatx.cli train --scenarios train_a,train_b,train_c --regenerate
 ```
 
-Model bundles are gitignored (`models/*/`). A fresh clone therefore has no
-Tier-1 model and runs on rules alone until this is run.
+That command is how the committed bundle was produced, and re-running it should
+reproduce it: the split seed, the scenarios and the vantage set are all fixed.
+
+The bundle is committed rather than gitignored. It was excluded at first, which
+meant a fresh clone got rules-only detection that looked like it was working --
+`load_bundle` returns `None` when no bundle is present and the system degrades
+quietly by design. Every metric in this file comes from a bundle, so the bundle
+ships beside them. Only the current one is kept; superseded bundles are not
+archived in the repo.
 
 ---
 

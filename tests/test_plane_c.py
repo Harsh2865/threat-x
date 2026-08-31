@@ -247,3 +247,33 @@ def test_tls_features_never_include_payload_beyond_the_hello():
     obs = PacketParser().parse(frame, 1, 0, 0, IngestStats())
     _, feats = TlsTracker().observe(obs)
     assert b"CANARY" not in str(feats).encode()
+
+
+def test_rarity_is_measured_against_even_use_not_total_share():
+    """A real network carries many fingerprints and an ordinary one holds a
+    small share of the total. Scoring share as rarity called Cloudflare rare on
+    a live capture and fired encrypted_c2 on it."""
+    from threatx.features.plane_c.tls import FingerprintRarity
+
+    even = FingerprintRarity()
+    for i in range(20):
+        for _ in range(5):
+            even.observe(f"fp{i}")
+    assert even.rarity("fp0") == 0.0, "one of twenty in even use is not rare"
+
+    lopsided = FingerprintRarity()
+    for _ in range(99):
+        lopsided.observe("common")
+    lopsided.observe("oddity")
+    assert lopsided.rarity("oddity") > 0.9
+    assert lopsided.rarity("common") == 0.0
+
+
+def test_rarity_says_nothing_before_it_has_seen_enough():
+    from threatx.features.plane_c.tls import FingerprintRarity
+
+    r = FingerprintRarity()
+    for _ in range(10):
+        r.observe("x")
+    assert r.rarity("x") == 0.0
+    assert r.rarity("never-seen") == 0.0

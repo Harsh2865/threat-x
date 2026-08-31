@@ -142,6 +142,15 @@ def train(
 
     stamp = datetime.now(UTC).strftime("%Y-%m-%d")
     bundle = Path(out_dir) / f"lgbm_{stamp}_{_git_sha()}"
+    # Two runs on one commit collide, and the second silently overwrites the
+    # first -- which is exactly when it matters, because training twice without
+    # committing in between is what trying a change looks like. Suffix rather
+    # than clobber.
+    if bundle.exists():
+        n = 2
+        while (candidate := Path(out_dir) / f"{bundle.name}_{n}").exists():
+            n += 1
+        bundle = candidate
     bundle.mkdir(parents=True, exist_ok=True)
     booster.save_model(str(bundle / "model.txt"))
     calibrator.save(bundle / "calibration.json")

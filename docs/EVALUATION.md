@@ -159,13 +159,124 @@ reports ΔF1. Given how close to ceiling every class sits on synthetic data, the
 deltas are small and not currently informative. They would become meaningful on
 a corpus the model has not effectively memorised.
 
+## Cross-corpus: CTU-13
+
+Every figure above measures our own synthesiser. This one does not.
+
+The model is trained purely on synthetic traffic and tested against CTU-13
+scenario 1 — the Neris botnet, captured at CVUT in 2011, fourteen years before
+any of this code existed. Nothing about it was seen in training.
+
+```bash
+./.venv/Scripts/python -m eval.crosscorpus   --pcap  <ctu13>/CTU-13-Dataset/1/botnet-capture-20110810-neris.pcap   --binetflow <ctu13>/CTU-13-Dataset/1/capture20110810.binetflow
+```
+
+322,248 packets, 44,343 flow records, **527 alerts**:
+
+| Host population | Alerts |
+|---|---|
+| botnet — known infected | **461** |
+| normal — curated benign | **2** |
+| background — unlabelled | 64 (unscored) |
+
+**The infected host was detected: 1 of 1.** The class breakdown is coherent
+rather than incidental: 247 `c2_beaconing` and 9 `encrypted_c2` against a botnet
+whose defining behaviour is command-and-control check-in, and 76 `dga_domain`,
+which is what Neris does. Both false positives on curated-benign hosts were
+`dga_domain`.
+
+### What this does and does not establish
+
+Scoring is per host. Our alerts name an entity and CTU-13 labels flows; aligning
+them exactly would need each alert's five-tuple matched against a binetflow row
+on time as well as address, and the two clocks come from different capture
+points. Host attribution is coarser, but it is not a guess.
+
+**Background hosts are unlabelled, not confirmed clean.** CTU-13 makes no claim
+about them, so the 64 alerts there are reported and left unscored. Counting them
+as false positives would invent a number the dataset does not support; counting
+them as detections would be worse.
+
+**The capture is bot-side.** `botnet-capture-*.pcap` holds the infected host's
+traffic rather than the whole network, so the 2.75 million background flows in
+the binetflow are not in it. A gateway vantage faces a harder problem than this
+measures.
+
+**One scenario is not a corpus.** Twelve more exist and only this one has been
+run. Nothing here should be read as a general real-world accuracy figure.
+
+What it does establish is the thing the project previously had no answer for: a
+detector trained entirely on traffic we generated ourselves found a real botnet
+it had never seen, and raised two false positives doing it.
+
+## Against real benign traffic
+
+A ten-minute capture of ordinary browsing from a single workstation, taken with
+`scripts/capture.ps1`. No attacks in it. Every alert is therefore a false
+positive by construction, which is what makes an unlabelled capture worth
+having.
+
+**31 alerts in ten minutes, 8 of them CRITICAL** -- roughly 186 an hour.
+
+| Class | Alerts |
+|---|---|
+| data_exfiltration | 9 |
+| c2_beaconing | 6 |
+| encrypted_c2 | 4 |
+| recon_slow_scan | 4 |
+| ddos_udp_amplification | 3 |
+| recon_vertical_scan | 2 |
+| ddos_slow_http | 2 |
+| ddos_syn_flood | 1 |
+
+This is the number that matters for whether the system is deployable, and it is
+bad. The zero on `benign_600.pcap` was measured against our own synthetic benign
+traffic, which is far cleaner than a real workstation.
+
+What the alerts are, from their evidence: a VPN concentrating every flow onto one
+endpoint reads as exfiltration; a browser holding forty concurrent TLS
+connections reads as slow HTTP; push notifications and telemetry checking in on
+fixed timers read as beaconing; servers sending RST to a closed port read as scan
+probes.
+
+Two computation faults surfaced here and are fixed. `pkts_per_s` divided by a
+window that could be a microsecond, so two adjacent packets reported two million
+packets per second and read as a vertical scan -- the synthesiser never produced
+sub-millisecond flows. And JA3 rarity was `1 - seen/total`, which is a share
+rather than a rarity: on a network carrying twenty fingerprints in ordinary use
+every one of them scored 0.95, which put Cloudflare at 0.90 and fired
+`encrypted_c2`. Both fixes together moved 31 alerts to 30.
+
+### Training on it made things worse, not better
+
+The obvious next step -- fold the real capture in as benign hard negatives, the
+same move that fixed the backup-host false positives -- was tried and reverted.
+
+| | synthetic only | with real benign |
+|---|---|---|
+| macro F1 | 0.9807 | 0.8219 |
+| `data_exfiltration` | P 0.88 / R 1.00 | **P 0.00 / R 0.00** |
+| `dga_domain` recall | 0.7792 | **0.0032** |
+| `benign` precision | 0.9429 | 0.7984 |
+
+Two classes were destroyed outright. Real browsing occupies the same region of
+feature space as our synthetic exfiltration and DGA -- a browser uploading to a
+CDN is an asymmetric outbound transfer, and a page pulling from thirty domains is
+a burst of unique lookups -- so told that both are benign, the model stopped
+predicting those classes at all.
+
+The finding is not about the retrain. It is that **our synthetic exfiltration and
+DGA are not distinguishable from ordinary browsing**, and the synthetic metrics
+never revealed that because there was no ordinary browsing in the data. Making
+those two classes separable is a synthesiser problem before it is a model
+problem, and it is not solved.
+
 ## Not done
 
-**Cross-corpus validation.** The plan calls for training on synthetic and
-testing on CIC-IDS2017 or CTU-13, and reporting the drop. That has not been run:
-the datasets are not present and this environment has no network access to fetch
-them. Until it is, no claim about real-world performance is supported by
-anything here. There will be a drop, and explaining it beats hiding it.
+**Fixing the real-traffic false positive rate.** 30 an hour would exhaust an
+analyst. Nothing here is close to deployable on that number.
+
+**The remaining twelve CTU-13 scenarios.** Only scenario 1 has been run.
 
 **FP per hour on a clean production hour.** The benign figure above is a
 synthetic ten-minute capture, not a real network hour.

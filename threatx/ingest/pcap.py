@@ -3,8 +3,10 @@
 Dependency-free so the golden captures and the parser under test share no
 third-party code path.
 
-pcapng is detected and rejected with a message rather than misparsed; supporting
-its block structure properly is a day of work we don't need yet.
+A pcapng file is detected by magic and handed to the reader in pcapng.py, which
+yields the same PcapPacket, so callers do not need to know which format they
+were given. Real captures are overwhelmingly pcapng and telling an operator to
+install Wireshark to convert one is not an ingest path.
 """
 
 from __future__ import annotations
@@ -39,6 +41,24 @@ class PcapReader:
     it to capture-relative time; nothing downstream depends on the absolute
     value except provenance.
     """
+
+    def __new__(cls, path: str | Path):
+        """Return a pcapng reader when the file turns out to be pcapng.
+
+        Done here rather than at every call site: the format is an accident of
+        whichever tool produced the capture, and nothing downstream cares.
+        """
+        p = Path(path)
+        try:
+            with p.open("rb") as probe:
+                magic = probe.read(4)
+        except OSError:
+            return super().__new__(cls)
+        if len(magic) == 4 and struct.unpack("<I", magic)[0] == MAGIC_PCAPNG:
+            from threatx.ingest.pcapng import PcapngReader
+
+            return PcapngReader(p)
+        return super().__new__(cls)
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)

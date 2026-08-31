@@ -561,8 +561,23 @@ def train(
     config_path: Annotated[Path | None, typer.Option("--config", "-c")] = None,
     cap_per_class: Annotated[int, typer.Option("--cap-per-class")] = 20000,
     regenerate: Annotated[bool, typer.Option("--regenerate/--reuse")] = False,
+    extra_captures: Annotated[
+        str | None,
+        typer.Option(
+            "--extra-captures",
+            help="comma-separated pcaps to fold in; each needs a .manifest.json beside it",
+        ),
+    ] = None,
 ) -> None:
-    """Generate captures if needed, build the dataset, train and evaluate."""
+    """Generate captures if needed, build the dataset, train and evaluate.
+
+    ``--extra-captures`` exists for real traffic. A model trained only on
+    synthetic benign has never seen a browser hold forty concurrent TLS
+    connections, or a VPN concentrate every flow onto one endpoint, and calls
+    both an attack. Pointing this at a real capture with an episode-free
+    manifest labels all of it benign and gives the model the ordinary thing it
+    was mistaking.
+    """
     from eval.dataset import build, grouped_split
     from eval.evaluate import evaluate
     from eval.train import train as run_training
@@ -580,6 +595,17 @@ def train(
         if regenerate or not pcap.exists() or not manifest.exists():
             typer.echo(f"generating {name} ...")
             write_scenario(load_scenario(f"synth/scenarios/{name}.yaml"), pcap)
+        captures.append((pcap, manifest))
+
+    for raw in (c.strip() for c in (extra_captures or "").split(",") if c.strip()):
+        pcap = Path(raw)
+        manifest = pcap.with_suffix(".manifest.json")
+        if not pcap.exists():
+            typer.echo(f"no such capture: {pcap}", err=True)
+            raise typer.Exit(1)
+        if not manifest.exists():
+            typer.echo(f"no manifest beside {pcap}; expected {manifest}", err=True)
+            raise typer.Exit(1)
         captures.append((pcap, manifest))
 
     typer.echo(f"extracting features from {len(captures)} captures ...")
