@@ -553,6 +553,50 @@ def _format_alert(alert: object) -> str:
     )
 
 
+@app.command("demo-reset")
+def demo_reset(
+    yes: Annotated[bool, typer.Option("--yes", help="skip the confirmation")] = False,
+    keep_captures: Annotated[bool, typer.Option("--keep-captures/--drop-captures")] = True,
+) -> None:
+    """Clear everything a demo run writes, so the next one starts from clean.
+
+    The demo path reuses whatever it finds, which is right while iterating and
+    wrong on stage: a stale alert log, or a ledger holding blocks from a capture
+    that has since been regenerated, fails verification in a way that looks like
+    a code fault rather than leftover state.
+
+    Captures are kept by default -- regenerating one takes minutes and the
+    scenario is deterministic, so there is rarely a reason to.
+    """
+    import shutil
+
+    targets: list[Path] = [Path("alerts"), Path("ledger"), Path("keys")]
+    files: list[Path] = [Path("config/genesis.json")]
+    if not keep_captures:
+        targets.append(Path("data"))
+
+    present = [p for p in targets if p.exists()] + [f for f in files if f.exists()]
+    if not present:
+        _echo_json({"removed": [], "note": "nothing to clear"})
+        return
+
+    if not yes:
+        typer.echo("This will delete:")
+        for p in present:
+            typer.echo(f"  {p}")
+        typer.confirm("Proceed?", abort=True)
+
+    removed: list[str] = []
+    for p in present:
+        if p.is_dir():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+        removed.append(str(p))
+    Path("alerts").mkdir(exist_ok=True)
+    _echo_json({"removed": removed, "captures_kept": keep_captures})
+
+
 @app.command()
 def train(
     scenarios: Annotated[str, typer.Option("--scenarios")] = "train_a,train_b,train_c",

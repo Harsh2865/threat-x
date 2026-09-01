@@ -6,11 +6,15 @@ read aloud — it needs rewriting in the presenter's own voice.
 ## Before the room
 
 ```bash
+./.venv/Scripts/python -m threatx.cli demo-reset --yes
 powershell -ExecutionPolicy Bypass -File scripts/demo.ps1 -NoServe
 ```
 
 Run this **before** presenting, not during. It generates the capture, keys,
-alerts and ledger, and takes several minutes. Then start the dashboard alone:
+alerts and ledger, and takes several minutes. The reset first is not optional
+housekeeping: the demo path reuses whatever it finds, so a ledger holding blocks
+from an earlier capture fails verification in a way that looks like a code fault
+on stage. Then start the dashboard alone:
 
 ```bash
 ./.venv/Scripts/python -m threatx.cli serve --alerts alerts/demo.jsonl --ledger-dir ledger
@@ -18,7 +22,7 @@ alerts and ledger, and takes several minutes. Then start the dashboard alone:
 
 Checklist:
 
-- [ ] `alerts/demo.jsonl` exists and the run reported 37 alerts
+- [ ] `alerts/demo.jsonl` exists and the run reported 23 alerts
 - [ ] `alerts/demo.incidents.jsonl` has one multi-stage incident
 - [ ] Dashboard loads at `http://127.0.0.1:8080` with tiles populated
 - [ ] `bench/results/` has a recent run for the throughput tile
@@ -50,12 +54,16 @@ Dashboard, Live and Alerts tabs.
 
 > Twelve classes, each alert carrying severity, calibrated confidence and
 > detection latency. Ten thousand alerts about one flood is not detection, so
-> repeats fold: 37 alerts here, 282,093 repeats suppressed and counted rather
+> repeats fold: 23 alerts here, 192,497 repeats suppressed and counted rather
 > than hidden.
 
-Point at throughput: **184,000 packets/second parsing, 7,300 detecting, 5,861
+Point at throughput: **182,000 packets/second parsing, 9,900 detecting, 5,992
 sustained under paced load at 895-byte mean packets.** Say the packet size out
 loud — it is what makes the megabit figure mean anything.
+
+Point at the two tiles on the right: **ledger height**, and **vetoed** — model
+verdicts the evidence could not support. The second is worth a sentence, because
+it is the system disagreeing with its own classifier.
 
 ## 3:00–4:15 — Why the model says so
 
@@ -88,6 +96,21 @@ again.
 > hash and the policy hash, so swapping the model afterwards and claiming these
 > verdicts fails the same check.
 
+## 5:30–6:15 — It works on traffic we did not write
+
+This is the beat that answers "but does any of this work outside your own
+simulator", and it is worth more than the throughput number.
+
+> Trained entirely on synthetic traffic. Tested against CTU-13 — real botnet
+> captures recorded at a Czech university in 2011, fourteen years before this
+> code existed. Eleven scenarios, seven families.
+
+Show the table from `docs/EVALUATION.md`. Then, before anyone asks:
+
+> It does not find everything. On one scenario it found three infected hosts out
+> of nine. We are showing you that number because a detector nobody has tried to
+> break is not a detector, it is a demo.
+
 ## 5:45–6:30 — Honesty under constraint
 
 ```bash
@@ -113,12 +136,16 @@ This is the beat that wins technical panels. Rehearse it most.
 
 ## 6:30–7:15 — Evaluation, honestly
 
-> Macro F1 0.9737 — and that number measures our synthesiser, not your network.
-> It used to be 0.9933, and it went down on purpose: we added one-way vantage
-> data to training, which is harder and which took degraded-mode false positives
+> Macro F1 0.9807 — and that number measures our synthesiser, not your network.
+> It used to be 0.9933 and it went down on purpose: we added one-way vantage
+> data to training, which is harder, and it took degraded-mode false positives
 > from 351 to zero. Three classes have fewer than sixty test rows, so their
-> scores mean nothing. We have not run cross-corpus validation. There will be a
-> drop when we do.
+> scores mean nothing.
+>
+> We also ran ten minutes of ordinary browsing through it. Thirty-one alerts, on
+> traffic with no attacks in it. That is the number that decides whether you
+> could deploy this, and it was the most useful thing we measured. It is five
+> now, and five in ten minutes is still too many.
 
 ## 7:15–8:00 — Limits and next steps
 

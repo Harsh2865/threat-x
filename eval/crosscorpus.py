@@ -21,6 +21,16 @@ Three label populations, and conflating them would flatter the result:
              not claim these are clean -- they are simply unlabelled. Counting
              them as false positives would invent a number the dataset does not
              support, so they are reported separately and left unscored.
+
+The DDoS classes break that scheme and have to be handled apart. They are keyed
+on the host under attack rather than the host attacking, which is the whole
+point of naming a victim -- so an alert on a host CTU-13 labels Normal is what a
+correct flood detection looks like. Scenario 4 is `rbot-dos`, and scoring it the
+simple way charged 19 correct detections of the DoS against the detector as
+false positives on its victim. They are counted separately now. That is not a
+free pass: a flood alert on a host nobody attacked is still wrong, and this
+metric cannot tell the difference, so the count is reported rather than folded
+into either column.
 """
 
 from __future__ import annotations
@@ -100,6 +110,7 @@ class CrossCorpusReport:
     flow_records: int = 0
     detected_botnet_hosts: int = 0
     known_botnet_hosts: int = 0
+    victim_named: int = 0
     by_population: dict[str, int] = field(default_factory=dict)
     by_class: dict[str, dict[str, int]] = field(default_factory=dict)
     botnet_hosts_alerted: list[str] = field(default_factory=list)
@@ -139,16 +150,27 @@ def evaluate(pcap: Path, binetflow: Path, config_path: str = "config/threatx.yam
             alerts.extend(produced)
     alerts.extend(engine.flush(last_ns))
 
+    from threatx.detect.engine import VICTIM_ORIENTED
+
     by_population: Counter[str] = Counter()
     by_class: dict[str, Counter[str]] = {}
     botnet_hit: set[str] = set()
     normal_hit: set[str] = set()
+    victim_named = 0
 
     for alert in alerts:
         host = alert.entity.value
         population = labels.population(host)
-        by_population[population] += 1
         cls = alert.threat_class.value
+
+        if alert.threat_class in VICTIM_ORIENTED and population != "botnet":
+            # Naming a victim is what this class is for, so a non-infected host
+            # here is the expected shape rather than a mistake.
+            victim_named += 1
+            by_class.setdefault(cls, Counter())["victim"] += 1
+            continue
+
+        by_population[population] += 1
         by_class.setdefault(cls, Counter())[population] += 1
         if population == "botnet":
             botnet_hit.add(host)
@@ -163,6 +185,7 @@ def evaluate(pcap: Path, binetflow: Path, config_path: str = "config/threatx.yam
         flow_records=records,
         detected_botnet_hosts=len(botnet_hit),
         known_botnet_hosts=len(labels.botnet),
+        victim_named=victim_named,
         by_population=dict(by_population),
         by_class={k: dict(v) for k, v in sorted(by_class.items())},
         botnet_hosts_alerted=sorted(botnet_hit),
@@ -197,6 +220,7 @@ def format_report(r: CrossCorpusReport) -> str:
         f"  {'botnet (detections)':<30}{r.by_population.get('botnet', 0):>8}",
         f"  {'normal (false positives)':<30}{r.by_population.get('normal', 0):>8}",
         f"  {'background (unscored)':<30}{r.by_population.get('background', 0):>8}",
+        f"  {'flood victims (unscored)':<30}{r.victim_named:>8}",
         "",
         f"infected hosts alerted on: {r.detected_botnet_hosts} of {r.known_botnet_hosts}",
     ]

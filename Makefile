@@ -47,7 +47,14 @@ ledger-demo: pcap
 # traffic, detect over it with the ledger on, verify the chain, then serve the
 # dashboard. This is what a judge should be able to run without reading a
 # single line of documentation first.
-demo-full:
+# Everything the demo writes, removed. The demo path reuses whatever it finds,
+# which is right for iterating and wrong on stage: a stale alert log or a
+# half-written ledger from an earlier run is the demo-day failure that looks
+# like a code bug. Run this first if anything looks off.
+demo-reset:
+	$(PY) -m threatx.cli demo-reset --yes
+
+demo-full: demo-reset
 	$(PY) -m threatx.cli synth --scenario synth/scenarios/demo.yaml --out data/demo_full.pcap
 	$(PY) -m threatx.cli keygen
 	$(PY) -m threatx.cli detect --pcap data/demo_full.pcap --out alerts/demo.jsonl --ledger --show 6

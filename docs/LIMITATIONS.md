@@ -8,14 +8,24 @@ worse than a weakness is a weakness someone else points out.
 This is the big one and everything else is smaller.
 
 Every row of training and test data came from `synth/`. The model has learned to
-recognise how this project writes attacks. Macro F1 0.9737 is evidence that the
+recognise how this project writes attacks. Macro F1 0.9807 is evidence that the
 pipeline is wired correctly end to end — features reach the model, labels line
 up, splits do not leak — and it is **not** evidence of real-world accuracy.
 
-**No cross-corpus validation has been run.** The plan calls for testing against
-CIC-IDS2017 or CTU-13 and reporting the drop. The datasets are not present and
-the build environment has no network access to fetch them. There will be a drop.
-Until it is measured, nothing here supports a claim about real traffic.
+**Eleven of thirteen CTU-13 scenarios have been run**, across seven botnet
+families: **23 infected hosts found of 29**, with 83 false positives on
+curated-benign hosts against 3,309 detections. Details in `docs/EVALUATION.md`.
+
+Host-level recall is 79%, and an earlier version of this file claimed every host
+found on a smaller sample of the easy scenarios. The miss is concentrated:
+NSIS.ay found three hosts of nine, because a dropper that fetches a payload and
+goes quiet leaves nothing behavioural to key on and no class in the taxonomy
+describes it. Scenario 9 produced 79 of the 83 false positives and is also the
+largest capture, so that count appears to track traffic volume.
+
+The captures are bot-side rather than gateway-side and scoring is per host
+rather than per flow, so this is easier than a real deployment. Two scenarios
+remain unrun, at 70 GB and 4 GB.
 
 ## The false positive rate on real traffic is improved, not solved
 
@@ -31,8 +41,8 @@ plausibility gate that vetoes model verdicts whose defining evidence is absent,
 a concentration requirement on slow HTTP, and per-class dedupe windows.
 
 None of that cost a detection. All ten classes hold 1.00 recall on the demo
-capture at every vantage, and CTU-13 still finds the infected host with the same
-two false positives. That was verified rather than assumed -- an earlier version
+capture at every vantage, and every CTU-13 scenario finds the same infected
+hosts it found before. That was verified rather than assumed -- an earlier version
 of the gate removed a real flood detection under an egress-only vantage, and the
 regression sweep is what caught it.
 

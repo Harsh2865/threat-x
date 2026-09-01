@@ -66,7 +66,7 @@ Macro F1 **0.9807**, weighted F1 **0.9916** on the held-out test set.
 | recon_slow_scan | 285 | 1.0000 | 0.9895 | 0.9947 |
 | recon_vertical_scan | 3600 | 1.0000 | 0.9992 | 0.9996 |
 
-Expected calibration error is at most 0.0243 across calibrated classes.
+Expected calibration error is at most 0.0094 across calibrated classes.
 
 **These numbers are worse than the pre-augmentation model's and the model is
 better.** Before vantage augmentation: macro F1 0.9933, `dga_domain` recall
@@ -83,7 +83,7 @@ measures, which is why `eval/sweep.py` scores episodes.
 
 **They measure the synthesiser, not the network.** Every row of training and
 test data came from the same generator. The model has learned to recognise how
-this project writes attacks. A macro F1 of 0.9737 is evidence the pipeline is
+this project writes attacks. A macro F1 of 0.9807 is evidence the pipeline is
 wired correctly end to end; it is not evidence of real-world accuracy, and it
 should never be quoted as one.
 

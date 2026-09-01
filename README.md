@@ -108,23 +108,27 @@ The losses that remain are the ones the vantage genuinely causes.
 Everything above measures our own synthesiser. This does not.
 
 Trained purely on synthetic traffic, tested against **CTU-13** — botnet captures
-recorded at CVUT in 2011, fourteen years before this code existed. Eight of the
-thirteen scenarios, five botnet families:
+recorded at CVUT in 2011, fourteen years before this code existed. Eleven of the
+thirteen scenarios, seven botnet families:
 
-| Scenario | Family | Alerts on infected hosts | On curated-benign | Hosts found |
-|---|---|---|---|---|
-| 1, 2 | Neris | 343 | 2 | 2 / 2 |
-| 3 | Rbot | 466 | 0 | 2 / 2 |
-| 5, 13 | Virut | 283 | 1 | 2 / 2 |
-| 6 | Donbot | 2 | 1 | 1 / 1 |
-| 7 | Sogou | 1 | 0 | 1 / 1 |
-| 8 | Murlo | 110 | 0 | 1 / 1 |
-| | **total** | **1,205** | **4** | **9 / 9** |
+| | Alerts on infected hosts | False positives | Hosts found |
+|---|---|---|---|
+| Neris (1, 2, 9) | 2,315 | 81 | 12 / 12 |
+| Rbot (3, 4) | 470 | 0 | 3 / 3 |
+| Virut (5, 13) | 283 | 1 | 2 / 2 |
+| Murlo (8) | 110 | 0 | 1 / 1 |
+| NSIS.ay (12) | 128 | 0 | **3 / 9** |
+| Donbot (6), Sogou (7) | 3 | 1 | 2 / 2 |
+| **total** | **3,309** | **83** | **23 / 29** |
 
-Every infected host was found. **Sogou was found on a single alert** — one away
-from a miss, and worth more attention than the totals. Full caveats, including
-that these are bot-side captures scored per host, are in
-[`docs/EVALUATION.md`](docs/EVALUATION.md).
+**Host-level recall is 79%.** The scenario that drags it down is NSIS.ay, where
+three infected hosts of nine were found — a dropper that fetches a payload and
+goes quiet leaves almost nothing to key on, and nothing in our taxonomy
+describes "downloaded something once". That is a gap in the class set rather
+than a threshold to tune, and it is the most useful thing this evaluation found.
+
+Full table, caveats, and why flood victims are counted separately from false
+positives, in [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 **The other half of the real-traffic picture.** Ten minutes of ordinary
 browsing, containing no attacks, produced **31 alerts** — about 186 an hour. The
@@ -137,8 +141,7 @@ windows bring it to **5 alerts — about 30 an hour — with no class losing rec
 on the demo capture or on any CTU-13 scenario.**
 
 Improved, not solved, and 30 an hour is still more than a clean network should
-produce. The full account, including a first attempt that removed a real
-detection, is in [`docs/EVALUATION.md`](docs/EVALUATION.md).
+produce.
 
 ## Quick start
 

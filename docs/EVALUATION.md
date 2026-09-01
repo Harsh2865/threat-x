@@ -26,11 +26,12 @@ time by construction.
 
 ## Classifier metrics
 
-Macro F1 0.9737, weighted F1 0.9879, max ECE 0.0243. Full per-class table in
+Macro F1 0.9807, weighted F1 0.9916, max ECE 0.0094. Full per-class table in
 `docs/MODEL_CARD.md`.
 
-**These are worse than the previous model's, and that is the point.** Before
-training on degraded vantages the same figures were 0.9933, 0.9990 and 0.0007.
+**These are worse than the pre-augmentation model's, and that is the point.**
+Before training on degraded vantages the same figures were 0.9933, 0.9990 and
+0.0007.
 The test set now contains ingress-only and egress-only rows, where half of each
 conversation is genuinely missing, and many of those rows are not classifiable
 from what survives. `dga_domain` per-row recall falls hardest, 1.0000 to 0.6721,
@@ -165,77 +166,79 @@ Every figure above measures our own synthesiser. These do not.
 
 The model is trained purely on synthetic traffic and tested against CTU-13,
 recorded at CVUT in 2011 -- fourteen years before any of this code existed.
-Eight of the thirteen scenarios have been run, covering five botnet families.
+Eleven of the thirteen scenarios have been run, covering seven botnet families.
 Nothing about any of them was seen in training.
 
 ```bash
 ./.venv/Scripts/python -m eval.crosscorpus   --pcap  <ctu13>/CTU-13-Dataset/1/botnet-capture-20110810-neris.pcap   --binetflow <ctu13>/CTU-13-Dataset/1/capture20110810.binetflow
 ```
 
-| Scenario | Family | Alerts on infected hosts | On curated-benign | Infected hosts found |
-|---|---|---|---|---|
-| 1 | Neris | 266 | 2 | 1 / 1 |
-| 2 | Neris | 77 | 0 | 1 / 1 |
-| 3 | Rbot | 466 | 0 | **2 / 2** |
-| 5 | Virut | 5 | 0 | 1 / 1 |
-| 6 | Donbot | 2 | 1 | 1 / 1 |
-| 7 | Sogou | 1 | 0 | 1 / 1 |
-| 8 | Murlo | 110 | 0 | 1 / 1 |
-| 13 | Virut | 278 | 1 | 1 / 1 |
-| | **total** | **1,205** | **4** | **9 / 9** |
+| Scenario | Family | On infected hosts | False positives | Flood victims | Hosts found |
+|---|---|---|---|---|---|
+| 1 | Neris | 266 | 2 | 0 | 1 / 1 |
+| 2 | Neris | 77 | 0 | 0 | 1 / 1 |
+| 3 | Rbot | 466 | 0 | 5 | 2 / 2 |
+| 4 | Rbot-DoS | 4 | 0 | 20 | 1 / 1 |
+| 5 | Virut | 5 | 0 | 0 | 1 / 1 |
+| 6 | Donbot | 2 | 1 | 0 | 1 / 1 |
+| 7 | Sogou | 1 | 0 | 0 | 1 / 1 |
+| 8 | Murlo | 110 | 0 | 0 | 1 / 1 |
+| 9 | Neris | 1,972 | 79 | 0 | 10 / 10 |
+| 12 | NSIS.ay | 128 | 0 | 1 | **3 / 9** |
+| 13 | Virut | 278 | 1 | 0 | 1 / 1 |
+| | **total** | **3,309** | **83** | **26** | **23 / 29** |
 
-Every infected host was found, in every scenario. On scenario 1 the classes line
-up with what Neris actually does -- 28 `c2_beaconing`, 77 `dga_domain`, 5
-`encrypted_c2` -- rather than being incidental.
+**Host-level recall is 79%, not 100%.** An earlier version of this section
+reported nine hosts of nine across eight scenarios, and that was a biased
+sample: the eight were the small, quick captures. Running the rest changed the
+answer, which is the argument for running the rest.
 
-This also tested the plausibility gate against five families it was never tuned
-on. It was derived from one benign capture and one botnet scenario, which is
-exactly the circumstance in which a fix usually turns out to be overfitted. It
-was not.
+### The two results that matter most are the bad ones
 
-### The weak results, which matter more than the strong ones
+**Scenario 12 (NSIS.ay) found three infected hosts of nine.** A two-thirds miss,
+and the only scenario where the detector is substantially blind. NSIS.ay is a
+dropper rather than a chatty bot: hosts that fetch a payload and go quiet have
+almost no behaviour to key on, and nothing in the taxonomy describes "downloaded
+something once". This is a coverage gap in the class set, not a tuning problem.
 
-**Scenario 6 (Donbot) originally raised three false positives against two
-detections** -- the worst precision in the set, and on the quietest capture, 5 MB
-against 466 MB for Rbot. All three came from the anomaly tier rather than from
-any classified detector, and the cause was in the budget rather than in the
-scoring.
+**Scenario 9 raised 79 false positives**, more than every other scenario put
+together, while finding all ten infected hosts. It is also by far the busiest
+capture at 1.1 GB. Both facts are probably the same fact: the false positive
+count tracks traffic volume, and this is the volume at which that starts to
+hurt.
 
-Half-Space Trees flag a fixed fraction by construction, so 5,348 flows at the
-0.999 quantile is five leads whether or not anything is wrong. The hourly cap of
-six never bound on a capture that short, while on a busy link it binds
-constantly -- leaving the tier noisiest exactly where least was happening. The
-budget now has a second half, at most two leads per ten thousand flows, so a
-lead has to be rare relative to what was observed and not only per hour. Donbot
-falls to one false positive and scenario 2 to zero, with no detection lost
-anywhere.
+### Flood victims are counted apart
 
-**Scenario 7 (Sogou) was found on a single alert.** That counts as a detection
-and it is one alert from being a miss.
+The DDoS classes are keyed on the host under attack rather than the host
+attacking, which is the point of naming a victim. An alert on a host CTU-13
+labels Normal is therefore what a correct flood detection looks like, and
+scoring it the simple way charged 19 correct detections of the DoS in scenario 4
+against the detector as false positives on its victim.
+
+They are a separate column now. That is not a free pass: a flood alert on a host
+nobody attacked is still wrong, and this metric cannot tell the difference. The
+count is reported rather than folded into either side.
 
 ### What this does and does not establish
 
 Scoring is per host. Our alerts name an entity and CTU-13 labels flows; aligning
 them exactly would need each alert's five-tuple matched against a binetflow row
 on time as well as address, and the two clocks come from different capture
-points. Host attribution is coarser, but it is not a guess.
+points.
 
 **Background hosts are unlabelled, not confirmed clean.** CTU-13 makes no claim
-about them, so alerts there are reported and left unscored. Counting them as
-false positives would invent a number the dataset does not support; counting
-them as detections would be worse.
+about them, so alerts there are reported and left unscored.
 
-**The captures are bot-side.** `botnet-capture-*.pcap` holds the infected host's
-traffic rather than the whole network, so the millions of background flows in
-each binetflow are not in them. A gateway vantage faces a harder problem than
-this measures.
+**The captures are bot-side.** They hold the infected host's traffic rather than
+the whole network, so the millions of background flows in each binetflow are not
+in them. A gateway vantage faces a harder problem than this measures.
 
-**Five of thirteen scenarios remain unrun**, including the two largest -- one
-has a 70 GB pcap. The five families covered are not all the families.
+**Two scenarios remain unrun**, 10 and 11, whose pcaps are 70 GB and 4 GB.
 
-What it does establish is what the project previously had no answer for: a
-detector trained entirely on traffic we generated ourselves finds real botnets it
-has never seen, across five families, and raises seven false positives doing it.
+What it establishes is that a detector trained entirely on traffic we generated
+ourselves finds real botnets it has never seen, across seven families, four
+fifths of the time -- and that where it fails, it fails for a reason that can be
+named.
 
 ## Against real benign traffic
 
