@@ -46,6 +46,12 @@ class PacingStats:
             self.late_packets += 1
 
 
+#: Silence inserted between passes of a looping replay, so flows from the
+#: previous pass reach their idle timeout before the next reuses the same
+#: five-tuples. Sixty seconds is longer than the longest flow timeout.
+LOOP_GAP_NS = 60 * 1_000_000_000
+
+
 class WallClockPacer:
     """Reproduce capture inter-packet gaps, scaled by ``speed``.
 
@@ -100,6 +106,7 @@ class PcapReplaySource:
     stats: IngestStats = field(default_factory=IngestStats)
     pacing: PacingStats = field(default_factory=PacingStats)
     linktype: int = 1
+    passes: int = 0
     _stop: bool = False
 
     def __post_init__(self) -> None:
@@ -110,12 +117,21 @@ class PcapReplaySource:
 
     def observations(self) -> Iterator[Observation]:
         emitted = 0
+        # Every pass after the first is offset past the end of the one before.
+        # Without this a looping replay restarts its clock at zero, so time runs
+        # backwards: flow windows close in the past, rate counters divide by a
+        # negative interval and repeat suppression treats a fresh pass as the
+        # same second it saw an hour ago. The stream has to stay monotonic even
+        # though the file does not.
+        pass_offset = 0
+        self.passes = 0
         while True:
             reader = PcapReader(self.path)
             self.linktype = reader.linktype
             pacer = WallClockPacer(self.speed) if self.pace else None
             first_ts: int | None = None
             wall0 = time.time_ns()
+            rel_ns = 0
             try:
                 for pkt in reader:
                     if self._stop:
@@ -132,7 +148,7 @@ class PcapReplaySource:
                     obs = self._parser.parse(
                         pkt.data,
                         self.linktype,
-                        ts_ns=rel_ns,
+                        ts_ns=rel_ns + pass_offset,
                         wall_ns=wall0 + rel_ns,
                         stats=self.stats,
                         vantage=self.vantage,
@@ -149,6 +165,10 @@ class PcapReplaySource:
                 if pacer is not None:
                     self.pacing = pacer.stats
                 reader.close()
+            self.passes += 1
+            # A gap wide enough that the last pass's flows time out and close
+            # before the next one reuses the same five-tuples.
+            pass_offset += rel_ns + LOOP_GAP_NS
             if not self.loop:
                 return
 

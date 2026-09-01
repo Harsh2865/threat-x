@@ -8,7 +8,27 @@ const el = (t, cls, text) => {
   return n;
 };
 const fmt = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString());
-const shortTime = (iso) => (iso ? String(iso).slice(11, 23) : "—");
+
+// Alerts and blocks carry UTC timestamps. Slicing the ISO string put UTC on
+// screen, which is not the clock anyone in the room is reading -- an alert at
+// 13:04 IST showed as 07:34 and looked like it came from a different run.
+// Fixed to IST rather than the viewer's locale so a screenshot means the same
+// thing to whoever it is later shown to; the column header carries the zone.
+const DISPLAY_TZ = "Asia/Kolkata";
+const clock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: DISPLAY_TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+const shortTime = (iso) => {
+  if (!iso) return "—";
+  const at = new Date(iso);
+  // A timestamp we cannot parse is shown as it arrived rather than as an error.
+  if (Number.isNaN(at.getTime())) return String(iso).slice(11, 23);
+  return `${clock.format(at)}.${String(at.getMilliseconds()).padStart(3, "0")}`;
+};
 const titleCase = (s) => String(s || "").replace(/_/g, " ");
 
 let summary = { by_class: {}, by_severity: {} };

@@ -7,7 +7,10 @@ synth, train, eval, bench, keygen, ledger and verify land as those parts do.
 from __future__ import annotations
 
 import json
+import os
 import sys
+import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +19,53 @@ import typer
 from threatx import CONTRACTS_VERSION, __version__
 from threatx.config import Config, load_config
 from threatx.contracts.enums import CaptureMode
+
+#: How often a paced run republishes its counters and incidents for the
+#: dashboard. Fast enough that a tile is never visibly stale, slow enough that
+#: rewriting the files is not part of the measurement.
+LIVE_PUBLISH_S = 1.0
+
+
+def _publish(path: Path, body: str) -> None:
+    """Replace a file the dashboard is polling, without ever killing the run.
+
+    Written to a neighbour and renamed, because a reader that catches a plain
+    write mid-flight sees truncated JSON. On Windows the rename fails outright
+    while the dashboard holds the target open -- WinError 5 -- and an early
+    version of this let that exception escape and take the detection run down
+    with it. Detection is the job; publishing is a convenience. So the rename
+    is retried briefly, then falls back to writing in place, and if even that
+    loses a race the sample is dropped: the dashboard keeps the previous
+    figures for one poll and catches up on the next.
+    """
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        tmp.write_text(body, encoding="utf-8")
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 4:
+                    break
+                time.sleep(0.02)
+        path.write_text(body, encoding="utf-8")
+        tmp.unlink(missing_ok=True)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+
+
+def _write_run(path: Path, stats: dict) -> None:
+    """Publish the run's own account of itself, replaced whole."""
+    _publish(path, json.dumps(stats, indent=2))
+
+
+def _replace_json_lines(path: Path, rows: Iterable[dict]) -> None:
+    """Rewrite a JSONL file whole. Incidents grow and merge as alerts arrive
+    rather than only appending, so this cannot be a tail."""
+    body = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+    _publish(path, body)
+
 
 app = typer.Typer(
     add_completion=False,
@@ -324,6 +374,10 @@ def detect(
     config_path: Annotated[Path | None, typer.Option("--config", "-c")] = None,
     capture_mode: Annotated[str | None, typer.Option("--capture-mode")] = None,
     speed: Annotated[float, typer.Option("--speed")] = 0.0,
+    loop: Annotated[
+        bool,
+        typer.Option("--loop", help="replay the capture end to end, for a demo that keeps moving"),
+    ] = False,
     show: Annotated[int, typer.Option("--show", help="print the first N alerts")] = 12,
     incidents_out: Annotated[Path | None, typer.Option("--incidents")] = None,
     ledger: Annotated[bool, typer.Option("--ledger/--no-ledger")] = False,
@@ -346,6 +400,7 @@ def detect(
     source = PcapReplaySource(
         path=pcap,
         pace=speed > 0,
+        loop=loop,
         speed=speed or 1.0,
         vantage=cfg.capture.vantage,
         fidelity=cfg.capture.fidelity,
@@ -365,34 +420,85 @@ def detect(
         )
 
     shown = 0
+    incident_path = incidents_out or out.with_suffix(".incidents.jsonl")
+    run_path = out.with_suffix(".run.json")
+    incident_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _sorted_incidents() -> list:
+        return sorted(
+            engine.incidents.all_incidents(),
+            key=lambda i: (-len(i.stages), -i.severity_score),
+        )
+
+    def _write_incidents(incidents: list) -> None:
+        _replace_json_lines(incident_path, (i.to_dict() for i in incidents))
+
     # A paced replay stands in for a live feed, so alerts have to reach the file
     # as they happen rather than when the buffer fills.
     with AlertSink(out, autoflush=source.pace) as sink:
         engine = DetectionEngine(
             cfg, sink=sink, capture_sha256=capture_sha256(pcap), ledger=ledger_client
         )
+
+        def _run_stats() -> dict:
+            stats = engine.stats.to_dict()
+            stats.update(
+                {
+                    "alerts_path": str(out),
+                    "incidents_path": str(incident_path),
+                    "anomaly": engine.anomaly.stats(),
+                    "by_class": engine.ring.by_class(),
+                    "by_severity": engine.ring.by_severity(),
+                    "capture_mode": cfg.capture.mode.value,
+                    "degraded": engine.degraded,
+                    "chain_head": sink.prev_hash,
+                }
+            )
+            return stats
+
+        # Counters the dashboard shows -- suppressed, vetoed, latency, capture
+        # mode -- live in this file rather than in the alert log. Writing it
+        # only at the end left those tiles showing the *previous* run for the
+        # whole of a live one, beside alert counts that were moving. Half a
+        # screen updating and half frozen reads as a broken dashboard.
+        live = source.pace
+        next_publish = time.monotonic() + LIVE_PUBLISH_S
+        if live:
+            _write_run(run_path, _run_stats())
+            _write_incidents([])
+
         # The engine observes packets through the pipeline, and flow records here.
+        # --loop never reaches the end of the capture, so Ctrl-C is the normal
+        # way to stop it. Letting KeyboardInterrupt escape would abandon the run
+        # with its last flows unclosed and the ledger's final batch uncommitted,
+        # leaving a chain that fails verification because it was interrupted
+        # rather than because anything was wrong with it.
+        rec = None
+        interrupted = False
         with Pipeline(cfg, source, install_guards=False, extractor=_EngineAdapter(engine)) as pipe:
-            for rec in pipe.records():
-                _row, alerts = engine.on_flow(rec)
-                for alert in alerts:
-                    if shown < show:
-                        shown += 1
-                        typer.echo(_format_alert(alert))
-        for alert in engine.flush(rec.last_seen_ns if engine.ring.total else 0):
+            try:
+                for rec in pipe.records():
+                    _row, alerts = engine.on_flow(rec)
+                    for alert in alerts:
+                        if shown < show:
+                            shown += 1
+                            typer.echo(_format_alert(alert))
+                    if live and time.monotonic() >= next_publish:
+                        _write_run(run_path, _run_stats())
+                        _write_incidents(_sorted_incidents())
+                        next_publish = time.monotonic() + LIVE_PUBLISH_S
+            except KeyboardInterrupt:
+                interrupted = True
+                source.stop()
+                typer.echo("")
+                typer.secho("stopping, finishing the run cleanly", fg=typer.colors.YELLOW)
+        for alert in engine.flush(rec.last_seen_ns if rec is not None and engine.ring.total else 0):
             if shown < show:
                 shown += 1
                 typer.echo(_format_alert(alert))
 
-    incident_path = incidents_out or out.with_suffix(".incidents.jsonl")
-    correlated = sorted(
-        engine.incidents.all_incidents(),
-        key=lambda i: (-len(i.stages), -i.severity_score),
-    )
-    incident_path.parent.mkdir(parents=True, exist_ok=True)
-    with incident_path.open("w", encoding="utf-8") as fh:
-        for incident in correlated:
-            fh.write(json.dumps(incident.to_dict(), separators=(",", ":")) + "\n")
+    correlated = _sorted_incidents()
+    _write_incidents(correlated)
 
     # The multi-stage ones are the point of this tier: a host that only scanned
     # is noise an analyst already has, a host that scanned and then called home
@@ -420,6 +526,8 @@ def detect(
             "capture_mode": cfg.capture.mode.value,
             "degraded": engine.degraded,
             "chain_head": sink.prev_hash,
+            "passes": source.passes,
+            "interrupted": interrupted,
         }
     )
     if ledger_client:
@@ -429,8 +537,7 @@ def detect(
     # Beside the alert log rather than only on stdout: the dashboard reads the
     # run's own account of itself, and a number printed to a terminal that has
     # since scrolled away is not evidence of anything.
-    run_path = out.with_suffix(".run.json")
-    run_path.write_text(json.dumps(out_stats, indent=2), encoding="utf-8")
+    _write_run(run_path, out_stats)
     out_stats["run_path"] = str(run_path)
     _echo_json(out_stats)
 
