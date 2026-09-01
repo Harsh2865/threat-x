@@ -59,11 +59,18 @@ class ChainVerification:
 class AlertSink:
     """Writes alerts as hash-chained JSONL."""
 
-    def __init__(self, path: str | Path, append: bool = False) -> None:
+    def __init__(self, path: str | Path, append: bool = False, autoflush: bool = False) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.prev_hash = GENESIS
         self.count = 0
+        # An alert sitting in the stream buffer has been detected and not
+        # delivered. Anything tailing this file -- the dashboard does -- sees
+        # nothing until the buffer fills, which on a paced replay meant alerts
+        # arriving four at a time, seventeen seconds behind the packets that
+        # caused them. Batch runs leave this off: there is no reader waiting,
+        # and a flush per alert costs throughput the bench measures.
+        self.autoflush = autoflush
         if append and self.path.exists():
             self.prev_hash, self.count = _tail_hash(self.path)
         self._fh = self.path.open("a" if append else "w", encoding="utf-8", newline="\n")
@@ -74,6 +81,8 @@ class AlertSink:
         self._fh.write(alert.model_dump_json() + "\n")
         self.prev_hash = alert.provenance.record_hash
         self.count += 1
+        if self.autoflush:
+            self._fh.flush()
         return alert
 
     def flush(self) -> None:

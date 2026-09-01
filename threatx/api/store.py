@@ -49,13 +49,36 @@ class AlertStore:
         self.health = Health()
         self.malformed = 0
         self._offset = 0
+        self._file_id: tuple[int, int] | None = None
 
     # -- loading ------------------------------------------------------------
+
+    def _forget(self) -> None:
+        """Drop everything read from the previous log."""
+        self.alerts.clear()
+        self.by_id.clear()
+        self.by_entity.clear()
+        self.by_class.clear()
+        self.by_severity.clear()
+        self.malformed = 0
+        self._offset = 0
 
     def load(self) -> int:
         """Read everything appended since the last call. Returns new alert count."""
         added = 0
         if self.alerts_path.exists():
+            # A demo-reset and a fresh detect run replace this file while the
+            # dashboard stays up. Seeking to an offset past the new, shorter
+            # file reads nothing for ever, so the screen keeps showing the run
+            # before it -- which looked exactly like a detector that had
+            # stopped firing. Identity as well as length, because a replacement
+            # can reach the old size between two polls.
+            stat = self.alerts_path.stat()
+            file_id = (stat.st_ino, stat.st_dev)
+            replaced = self._file_id is not None and file_id != self._file_id
+            if replaced or stat.st_size < self._offset:
+                self._forget()
+            self._file_id = file_id
             # newline="" and tell() rather than counting encoded bytes: on
             # Windows the reader collapses CRLF to LF, so a byte count drifts
             # one per line and the next poll starts mid-record.

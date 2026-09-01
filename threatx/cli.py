@@ -365,7 +365,9 @@ def detect(
         )
 
     shown = 0
-    with AlertSink(out) as sink:
+    # A paced replay stands in for a live feed, so alerts have to reach the file
+    # as they happen rather than when the buffer fills.
+    with AlertSink(out, autoflush=source.pace) as sink:
         engine = DetectionEngine(
             cfg, sink=sink, capture_sha256=capture_sha256(pcap), ledger=ledger_client
         )
@@ -586,15 +588,52 @@ def demo_reset(
             typer.echo(f"  {p}")
         typer.confirm("Proceed?", abort=True)
 
+    # On Windows a file still open by a dashboard or a detect run cannot be
+    # deleted, and the traceback that produces is exactly the thing this command
+    # exists to prevent: something that looks like a code fault five minutes
+    # before a demo. Say which process is holding what, and carry on clearing
+    # everything else.
     removed: list[str] = []
+    locked: list[str] = []
+
+    def _drop(path: Path) -> None:
+        try:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        except PermissionError:
+            locked.append(str(path))
+            return
+        except OSError as err:
+            locked.append(f"{path}: {err.strerror or err}")
+            return
+        removed.append(str(path))
+
     for p in present:
         if p.is_dir():
-            shutil.rmtree(p)
+            # Remove the tree file by file so one locked alert log does not
+            # leave the whole ledger directory behind.
+            for child in sorted(p.rglob("*"), key=lambda c: len(c.parts), reverse=True):
+                if child.is_file():
+                    _drop(child)
+            if not any(p.rglob("*")):
+                _drop(p)
+            elif str(p) not in removed:
+                locked.append(str(p))
         else:
-            p.unlink()
-        removed.append(str(p))
+            _drop(p)
+
     Path("alerts").mkdir(exist_ok=True)
-    _echo_json({"removed": removed, "captures_kept": keep_captures})
+    result = {"removed": removed, "captures_kept": keep_captures}
+    if locked:
+        result["locked"] = locked
+        result["note"] = (
+            "still in use -- stop the dashboard or detect run holding these, then rerun"
+        )
+    _echo_json(result)
+    if locked:
+        raise typer.Exit(1)
 
 
 @app.command()
