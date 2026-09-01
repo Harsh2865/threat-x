@@ -22,8 +22,14 @@ from threatx.testing import pcapgen
 NS = 1_000_000_000
 
 
-def _dns_obs(qname: str, ts_s: float = 0.0, client: str = "10.4.19.50", qtype: int = 1):
-    frame = pcapgen.udp_packet(client, "10.4.0.53", 33000, 53, pcapgen.dns_query(qname, qtype))
+def _dns_obs(
+    qname: str,
+    ts_s: float = 0.0,
+    client: str = "10.4.19.50",
+    qtype: int = 1,
+    server: str = "10.4.0.53",
+):
+    frame = pcapgen.udp_packet(client, server, 33000, 53, pcapgen.dns_query(qname, qtype))
     obs = PacketParser().parse(frame, 1, int(ts_s * NS), 0, IngestStats())
     return obs
 
@@ -144,6 +150,26 @@ def test_normal_browsing_looks_nothing_like_either():
     assert feats["dns_unique_qnames_per_min"] < 30
     assert feats["dns_max_subdomains_per_parent"] <= 1
     assert feats["dns_repeat_query_frac"] > 0.5
+
+
+def test_a_resolver_is_recognised_by_the_clients_it_serves():
+    """A resolver relays the whole network's lookups, so every per-client
+    measure makes it the busiest DGA client on the link. Knowing which hosts
+    answer for other people is what lets the detectors leave them alone."""
+    tracker = DnsTracker(resolver_min_clients=8)
+    for i in range(12):
+        tracker.observe(_dns_obs("example.com", ts_s=i, client=f"10.4.19.{i}", server="10.4.0.53"))
+    assert tracker.is_resolver("10.4.0.53")
+
+
+def test_one_host_talking_to_a_server_does_not_make_it_a_resolver():
+    """Otherwise every DNS server a single infected machine queried would be
+    excluded, and with it the evidence."""
+    tracker = DnsTracker(resolver_min_clients=8)
+    for i in range(200):
+        tracker.observe(_dns_obs(f"n{i}.example.com", ts_s=i * 0.1, client="10.4.19.50"))
+    assert not tracker.is_resolver("10.4.0.53")
+    assert not tracker.is_resolver("10.4.19.50")
 
 
 def test_entropy_helper():

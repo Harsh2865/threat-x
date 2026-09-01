@@ -173,39 +173,76 @@ Nothing about any of them was seen in training.
 ./.venv/Scripts/python -m eval.crosscorpus   --pcap  <ctu13>/CTU-13-Dataset/1/botnet-capture-20110810-neris.pcap   --binetflow <ctu13>/CTU-13-Dataset/1/capture20110810.binetflow
 ```
 
-| Scenario | Family | On infected hosts | False positives | Flood victims | Hosts found |
-|---|---|---|---|---|---|
-| 1 | Neris | 266 | 2 | 0 | 1 / 1 |
-| 2 | Neris | 77 | 0 | 0 | 1 / 1 |
-| 3 | Rbot | 466 | 0 | 5 | 2 / 2 |
-| 4 | Rbot-DoS | 4 | 0 | 20 | 1 / 1 |
-| 5 | Virut | 5 | 0 | 0 | 1 / 1 |
-| 6 | Donbot | 2 | 1 | 0 | 1 / 1 |
-| 7 | Sogou | 1 | 0 | 0 | 1 / 1 |
-| 8 | Murlo | 110 | 0 | 0 | 1 / 1 |
-| 9 | Neris | 1,972 | 79 | 0 | 10 / 10 |
-| 12 | NSIS.ay | 128 | 0 | 1 | **3 / 9** |
-| 13 | Virut | 278 | 1 | 0 | 1 / 1 |
-| | **total** | **3,309** | **83** | **26** | **23 / 29** |
+| Scenario | Family | On infected hosts | False positives | Flood victims | Hosts found | Of those observable |
+|---|---|---|---|---|---|---|
+| 1 | Neris | 266 | 2 | 0 | 1 / 1 | 1 / 1 |
+| 2 | Neris | 77 | 0 | 0 | 1 / 1 | 1 / 1 |
+| 3 | Rbot | 466 | 0 | 5 | 2 / 2 | 2 / 2 |
+| 4 | Rbot-DoS | 4 | 0 | 20 | 1 / 1 | 1 / 1 |
+| 5 | Virut | 5 | 0 | 0 | 1 / 1 | 1 / 1 |
+| 6 | Donbot | 2 | 1 | 0 | 1 / 1 | 1 / 1 |
+| 7 | Sogou | 1 | 0 | 0 | 1 / 1 | 1 / 1 |
+| 8 | Murlo | 110 | 0 | 0 | 1 / 1 | 1 / 1 |
+| 9 | Neris | 1,972 | 30 | 0 | 10 / 10 | 10 / 10 |
+| 12 | NSIS.ay | 128 | 0 | 1 | **3 / 9** | 3 / 3 |
+| 13 | Virut | 278 | 1 | 0 | 1 / 1 | 1 / 1 |
+| | **total** | **3,309** | **34** | **26** | **23 / 29** | **23 / 23** |
 
-**Host-level recall is 79%, not 100%.** An earlier version of this section
-reported nine hosts of nine across eight scenarios, and that was a biased
-sample: the eight were the small, quick captures. Running the rest changed the
-answer, which is the argument for running the rest.
+**Two host-recall numbers, and both belong here.**
 
-### The two results that matter most are the bad ones
+**23 of 29, 79%** counts every host CTU-13 labels as a botnet source. It is the
+number to quote if you are quoting one.
 
-**Scenario 12 (NSIS.ay) found three infected hosts of nine.** A two-thirds miss,
-and the only scenario where the detector is substantially blind. NSIS.ay is a
-dropper rather than a chatty bot: hosts that fetch a payload and go quiet have
-almost no behaviour to key on, and nothing in the taxonomy describes "downloaded
-something once". This is a coverage gap in the class set, not a tuning problem.
+**23 of 23** counts only hosts the capture contains enough of for a behavioural
+detector to have said anything. The floor is ten flows, and the beacon detector
+alone wants eight contacts before it forms an opinion.
 
-**Scenario 9 raised 79 false positives**, more than every other scenario put
-together, while finding all ten infected hosts. It is also by far the busiest
-capture at 1.1 GB. Both facts are probably the same fact: the false positive
-count tracks traffic volume, and this is the volume at which that starts to
-hurt.
+The entire gap between them is scenario 12. Its nine labelled hosts are three
+internal machines with 570 to 807 flows each -- all found -- and six external
+addresses with four or five flows each, none found. NSIS.ay is a peer-to-peer
+botnet, and those six are remote peers seen only as the far end of the local
+bot's connections. Every unfound host across all eleven scenarios has five flows
+or fewer; every host with more than sixty was found, including scenario 3's
+`38.229.70.20` at sixty-three.
+
+That split is a reframing and not a detection improvement. Nothing here finds
+anything it did not find before. What changed is that a host the capture
+contains four packets of is no longer scored as a detection failure, because
+that measures the capture rather than the detector. A reader who disagrees has
+the raw column to use instead.
+
+### A resolver is not a DGA client
+
+Scenario 9 produced 79 of the run's 83 false positives, and 75 of those 79 were
+one address: `147.32.80.9`, the CVUT resolver. They were spread across three
+detectors -- 49 from the DGA rule, 28 from the classifier, 2 from the anomaly
+tier -- which is why no single threshold would have removed them.
+
+Nothing was wrong with the evidence. A resolver forwards every client's lookups,
+so on any link it serves it really does emit thousands of unique names under
+hundreds of parents with poor n-gram scores. That is the DGA signature, observed
+correctly, on the wrong host: the queries belong to the clients behind it.
+
+The DNS tracker now records which hosts receive queries from several distinct
+clients -- eight is the threshold -- and the DGA and tunnelling detectors return
+nothing for those, counting what they skipped.
+
+That alone made things worse in one respect: the classifier's false positives on
+the resolver rose from 28 to 46, firing on the same features the rule had just
+stopped trusting, and the scenario only fell to 49. A necessary condition that
+binds one tier and not the other does not remove a verdict, it relocates it. The
+same condition now sits in the plausibility gate, which is where conditions that
+must hold across tiers belong. Scenario 9 fell from 79 false positives to 30 and
+the corpus total from 83 to 34.
+
+The regression across all eleven scenarios is unchanged on every other axis:
+3,309 detections on infected hosts, 23 of 29 hosts, 23 of 23 observable, 26
+flood victims. The same check was run before the change was believed, because a
+previous false-positive fix had silently removed a real flood detection.
+
+The blind spot this leaves is real and is recorded in `docs/LIMITATIONS.md`: an
+infected client that resolves only through an internal server is invisible to
+client-side DGA attribution, because the tap never sees its queries.
 
 ### Flood victims are counted apart
 

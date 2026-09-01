@@ -33,6 +33,12 @@ from threatx.features.extractor import FeatureRow
 #: without one of these is not an amplification attack.
 REFLECTOR_PORTS = frozenset({19, 53, 123, 137, 161, 389, 1900, 11211})
 
+#: A resolver carries every client's lookups, so it satisfies every measure of
+#: a DGA host while originating none of the queries. The rule tier excludes it
+#: and the model tier has to as well: on CTU-13 scenario 9 excluding it from
+#: only the rule moved 28 false positives on the resolver to 46, because the
+#: classifier fired on the same features the rule had just stopped trusting.
+
 #: IANA dynamic range. A packet arriving at an ephemeral port is the far end
 #: answering something this host started -- a RST from a server that closed the
 #: connection, most often. It is not a probe and not a flood, whatever it looks
@@ -108,11 +114,15 @@ def check(threat_class: ThreatClass, row: FeatureRow, thresholds: dict) -> Verdi
     if threat_class is ThreatClass.DGA_DOMAIN:
         if _v("dns_unique_registered_domains", row) <= 0:
             return Verdict(False, "no DNS activity on this flow")
+        if row.is_resolver:
+            return Verdict(False, "a resolver's queries are its clients', not its own")
         return Verdict(True)
 
     if threat_class is ThreatClass.DNS_TUNNELING:
         if _v("dns_qname_entropy", row) <= 0 and _v("dns_unique_registered_domains", row) <= 0:
             return Verdict(False, "no DNS activity on this flow")
+        if row.is_resolver:
+            return Verdict(False, "a resolver's queries are its clients', not its own")
         return Verdict(True)
 
     if threat_class is ThreatClass.ENCRYPTED_C2:

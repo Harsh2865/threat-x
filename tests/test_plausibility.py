@@ -11,7 +11,13 @@ TCP = 6
 UDP = 17
 
 
-def row(protocol: int = TCP, dst_port: int = 443, ja3: str = "", **values) -> FeatureRow:
+def row(
+    protocol: int = TCP,
+    dst_port: int = 443,
+    ja3: str = "",
+    is_resolver: bool = False,
+    **values,
+) -> FeatureRow:
     return FeatureRow(
         flow_id="f",
         ts_ns=0,
@@ -23,6 +29,7 @@ def row(protocol: int = TCP, dst_port: int = 443, ja3: str = "", **values) -> Fe
         fidelity=Fidelity.FULL_PACKET,
         values=values,
         ja3=ja3,
+        is_resolver=is_resolver,
     )
 
 
@@ -93,6 +100,19 @@ def test_encrypted_c2_needs_a_client_hello():
 def test_dns_classes_need_dns():
     assert not check(ThreatClass.DGA_DOMAIN, row(), THRESHOLDS).ok
     assert check(ThreatClass.DGA_DOMAIN, row(dns_unique_registered_domains=40), THRESHOLDS).ok
+
+
+def test_the_dns_classes_veto_a_resolver_the_way_the_rules_do():
+    """Excluding the resolver from the rule tier alone made things worse: on
+    CTU-13 scenario 9 the classifier's false positives on 147.32.80.9 went from
+    28 to 46, firing on exactly the features the rule had stopped trusting. A
+    necessary condition has to bind both tiers or the verdict just moves."""
+    evidence = dict(dns_unique_registered_domains=700, dns_qname_entropy=4.1)
+    for cls in (ThreatClass.DGA_DOMAIN, ThreatClass.DNS_TUNNELING):
+        assert check(cls, row(**evidence), THRESHOLDS).ok
+        vetoed = check(cls, row(is_resolver=True, **evidence), THRESHOLDS)
+        assert not vetoed.ok
+        assert "resolver" in vetoed.reason
 
 
 def test_an_unknown_class_is_not_vetoed():

@@ -45,14 +45,27 @@ from pathlib import Path
 RESULTS = Path(__file__).parent / "results"
 
 
+#: Flows a host must appear in before a behavioural detector could have said
+#: anything about it. The beacon detector alone needs eight contacts before it
+#: forms an opinion, so a host seen four times is not a miss -- it is a host the
+#: capture barely contains. Every unfound host across eleven scenarios had five
+#: flows or fewer; every host with more than sixty was found.
+MIN_OBSERVABLE_FLOWS = 10
+
+
 @dataclass
 class LabelSets:
     botnet: set[str] = field(default_factory=set)
+    botnet_flows_by_host: Counter[str] = field(default_factory=Counter)
     normal: set[str] = field(default_factory=set)
     rows: int = 0
     botnet_flows: int = 0
     normal_flows: int = 0
     background_flows: int = 0
+
+    def observable(self) -> set[str]:
+        """Infected hosts the capture contains enough of to judge."""
+        return {h for h in self.botnet if self.botnet_flows_by_host[h] >= MIN_OBSERVABLE_FLOWS}
 
     def population(self, host: str) -> str:
         if host in self.botnet:
@@ -87,6 +100,7 @@ def read_labels(path: Path, limit: int | None = None) -> LabelSets:
             if "Botnet" in label:
                 sets.botnet_flows += 1
                 sets.botnet.add(src)
+                sets.botnet_flows_by_host[src] += 1
             elif "Normal" in label:
                 sets.normal_flows += 1
                 sets.normal.update((src, dst))
@@ -110,6 +124,8 @@ class CrossCorpusReport:
     flow_records: int = 0
     detected_botnet_hosts: int = 0
     known_botnet_hosts: int = 0
+    observable_botnet_hosts: int = 0
+    detected_observable_hosts: int = 0
     victim_named: int = 0
     by_population: dict[str, int] = field(default_factory=dict)
     by_class: dict[str, dict[str, int]] = field(default_factory=dict)
@@ -185,6 +201,8 @@ def evaluate(pcap: Path, binetflow: Path, config_path: str = "config/threatx.yam
         flow_records=records,
         detected_botnet_hosts=len(botnet_hit),
         known_botnet_hosts=len(labels.botnet),
+        observable_botnet_hosts=len(labels.observable()),
+        detected_observable_hosts=len(botnet_hit & labels.observable()),
         victim_named=victim_named,
         by_population=dict(by_population),
         by_class={k: dict(v) for k, v in sorted(by_class.items())},
@@ -223,6 +241,8 @@ def format_report(r: CrossCorpusReport) -> str:
         f"  {'flood victims (unscored)':<30}{r.victim_named:>8}",
         "",
         f"infected hosts alerted on: {r.detected_botnet_hosts} of {r.known_botnet_hosts}",
+        f"  of those the capture contains enough of to judge: "
+        f"{r.detected_observable_hosts} of {r.observable_botnet_hosts}",
     ]
     if r.by_class:
         lines += ["", f"{'class':<26}{'botnet':>9}{'normal':>9}{'backgrnd':>10}"]

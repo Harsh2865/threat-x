@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import random
 
 import numpy as np
@@ -307,6 +308,53 @@ def test_dga_ignores_ordinary_browsing():
         )
         is None
     )
+
+
+def test_neither_dns_detector_scores_a_resolver():
+    """CTU-13 scenario 9 measured this: the CVUT resolver 147.32.80.9 produced
+    75 of the run's 79 false positives, split across the DGA detector, the
+    classifier and the anomaly tier. Its traffic is every client's lookups at
+    once, which is exactly what a DGA host looks like from one side. Excluding
+    it took the scenario from 79 false positives to 49 and cost no detection
+    in any of the eleven scenarios."""
+    resolver = dataclasses.replace(
+        row(
+            dns_unique_qnames_per_min=900,
+            dns_unique_registered_domains=700,
+            dns_bigram_loglik=-7.0,
+        ),
+        is_resolver=True,
+    )
+    dga = DgaDetector(THRESHOLDS)
+    assert dga.observe(resolver) is None
+    assert dga.skipped_resolver == 1
+
+    tunnel_row = dataclasses.replace(
+        row(
+            dns_max_subdomains_per_parent=400,
+            dns_unique_registered_domains=1,
+            dns_mean_subdomain_len_per_parent=50,
+            dns_tunnel_qtype_share=1.0,
+        ),
+        is_resolver=True,
+    )
+    tunnel = DnsTunnelDetector(THRESHOLDS)
+    assert tunnel.observe(tunnel_row) is None
+    assert tunnel.skipped_resolver == 1
+
+
+def test_the_same_evidence_from_an_ordinary_client_still_alerts():
+    """The exclusion has to be about who the host is, not about the numbers --
+    otherwise it would suppress the detection everywhere."""
+    hit = DgaDetector(THRESHOLDS).observe(
+        row(
+            dns_unique_qnames_per_min=900,
+            dns_unique_registered_domains=700,
+            dns_bigram_loglik=-7.0,
+        )
+    )
+    assert hit is not None
+    assert hit.threat_class is ThreatClass.DGA_DOMAIN
 
 
 def test_tunnel_fires_on_many_long_subdomains_under_one_parent():

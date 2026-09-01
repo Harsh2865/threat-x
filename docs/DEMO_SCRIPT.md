@@ -107,9 +107,12 @@ simulator", and it is worth more than the throughput number.
 
 Show the table from `docs/EVALUATION.md`. Then, before anyone asks:
 
-> It does not find everything. On one scenario it found three infected hosts out
-> of nine. We are showing you that number because a detector nobody has tried to
-> break is not a detector, it is a demo.
+> It does not find everything. Twenty-three infected hosts of twenty-nine. The
+> six it missed are peers of a peer-to-peer botnet that appear in the capture as
+> four packets each, and there is no behaviour in four packets to detect — so
+> counting only the hosts we actually observed, it is twenty-three of
+> twenty-three. We are giving you both numbers because a detector nobody has
+> tried to break is not a detector, it is a demo.
 
 ## 5:45–6:30 — Honesty under constraint
 

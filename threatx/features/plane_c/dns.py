@@ -182,9 +182,15 @@ class ClientDnsState:
 
 
 class DnsTracker:
-    """Per-client DNS state, LRU-bounded."""
+    """Per-client DNS state, LRU-bounded.
 
-    def __init__(self, capacity: int = 50_000, window_s: float = 60.0) -> None:
+    Also learns which hosts are resolvers, because a resolver looks exactly like
+    the busiest DGA client on the network from a client-side view.
+    """
+
+    def __init__(
+        self, capacity: int = 50_000, window_s: float = 60.0, resolver_min_clients: int = 8
+    ) -> None:
         from collections import OrderedDict
 
         self.capacity = capacity
@@ -192,6 +198,18 @@ class DnsTracker:
         self._clients: OrderedDict[str, ClientDnsState] = OrderedDict()
         self.evictions = 0
         self.queries_seen = 0
+        # A resolver relays the whole network's lookups, so by every per-client
+        # measure it is the most prolific DGA client on the link. Measured on
+        # CTU-13 scenario 9, where the CVUT resolver accounted for 75 of the 79
+        # false positives. Hosts that answer queries for several distinct
+        # clients are recorded here and excluded from client-side attribution:
+        # the queries are real, they are simply not this host's.
+        self.resolver_min_clients = resolver_min_clients
+        self._served: dict[str, set[str]] = {}
+
+    def is_resolver(self, host: str) -> bool:
+        """Whether this host answers DNS for several distinct clients."""
+        return len(self._served.get(host, ())) >= self.resolver_min_clients
 
     def observe(self, obs: Observation) -> tuple[DnsQuery, dict[str, float]] | None:
         q = parse_question(obs)
@@ -199,6 +217,11 @@ class DnsTracker:
             return None
         self.queries_seen += 1
         client = obs.src_ip
+        # Whoever this query was sent to is answering for this client.
+        if obs.dst_port == 53 and obs.dst_ip:
+            served = self._served.setdefault(obs.dst_ip, set())
+            if len(served) <= self.resolver_min_clients:
+                served.add(client)
         st = self._clients.get(client)
         if st is None:
             if len(self._clients) >= self.capacity:

@@ -33,9 +33,17 @@ class DgaDetector(DetectorBase):
 
     def __init__(self, thresholds: dict[str, Any]) -> None:
         self.t = thresholds["dga_domain"]
+        self.skipped_resolver = 0
 
     def observe(self, row: FeatureRow) -> RuleHit | None:
         if not row.qname:
+            return None
+        if row.is_resolver:
+            # A resolver carries the whole network's lookups and is therefore
+            # the most prolific DGA client on any link it serves. On CTU-13
+            # scenario 9 the CVUT resolver produced 75 of 79 false positives.
+            # The queries are real; they are not this host's.
+            self.skipped_resolver += 1
             return None
         unique = row.get("dns_unique_qnames_per_min")
         parents = row.get("dns_unique_registered_domains")
@@ -114,9 +122,13 @@ class DnsTunnelDetector(DetectorBase):
     def __init__(self, thresholds: dict[str, Any]) -> None:
         self.t = thresholds["dns_tunneling"]
         self._alerted: OrderedDict[str, int] = OrderedDict()
+        self.skipped_resolver = 0
 
     def observe(self, row: FeatureRow) -> RuleHit | None:
         if not row.qname:
+            return None
+        if row.is_resolver:
+            self.skipped_resolver += 1
             return None
         subdomains = row.get("dns_max_subdomains_per_parent")
         parents = row.get("dns_unique_registered_domains")

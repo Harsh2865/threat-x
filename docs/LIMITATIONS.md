@@ -13,19 +13,46 @@ pipeline is wired correctly end to end — features reach the model, labels line
 up, splits do not leak — and it is **not** evidence of real-world accuracy.
 
 **Eleven of thirteen CTU-13 scenarios have been run**, across seven botnet
-families: **23 infected hosts found of 29**, with 83 false positives on
+families: **23 infected hosts found of 29**, with 34 false positives on
 curated-benign hosts against 3,309 detections. Details in `docs/EVALUATION.md`.
 
-Host-level recall is 79%, and an earlier version of this file claimed every host
-found on a smaller sample of the easy scenarios. The miss is concentrated:
-NSIS.ay found three hosts of nine, because a dropper that fetches a payload and
-goes quiet leaves nothing behavioural to key on and no class in the taxonomy
-describes it. Scenario 9 produced 79 of the 83 false positives and is also the
-largest capture, so that count appears to track traffic volume.
+Host-level recall is 79% on the raw count and 23 of 23 counting only hosts the
+capture contains enough of to judge. An earlier version of this file claimed
+every host found on a smaller sample of the easy scenarios, and then explained
+the NSIS.ay miss as a class-coverage gap. Both were wrong. The six missed hosts
+are external peers of a peer-to-peer botnet, present as four or five flows each,
+and there is no behaviour in four flows to detect. The strict number is the one
+to quote; the second is a reframing, not an improvement.
+
+Scenario 9 produces 30 of the 34 false positives. It is the largest capture, so
+volume is part of it, but most of the count was one host: the CVUT resolver
+147.32.80.9 alone accounted for 75 of the 79 it produced before this was fixed.
 
 The captures are bot-side rather than gateway-side and scoring is per host
 rather than per flow, so this is easier than a real deployment. Two scenarios
 remain unrun, at 70 GB and 4 GB.
+
+## DGA cannot be attributed through a resolver
+
+A resolver carries every client's lookups, so from a client-side view it is the
+most prolific DGA host on the link -- thousands of unique names under hundreds
+of parents. The queries are real. They are simply not its own.
+
+The DNS tracker now learns which hosts answer for several distinct clients and
+excludes them from client-side attribution in both the rule tier and the
+plausibility gate, which took scenario 9 from 79 false positives to 30 without
+costing a detection anywhere in the eleven scenarios.
+
+**What it does not do is find the infected client behind the resolver.** On
+CTU-13 we still catch the bots because the capture also carries their own
+traffic. On a network where every client resolves through an internal server and
+the tap sees only the server's onward queries, the client attribution is gone
+and no amount of packet analysis recovers it -- that deployment needs the
+resolver's query logs, which are outside what a unidirectional tap can see.
+
+The threshold is eight distinct clients. A resolver serving fewer than eight
+hosts is still scored as a client, and an attacker who knows this could hide DGA
+traffic behind one.
 
 ## The false positive rate on real traffic is improved, not solved
 

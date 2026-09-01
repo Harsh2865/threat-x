@@ -113,19 +113,23 @@ thirteen scenarios, seven botnet families:
 
 | | Alerts on infected hosts | False positives | Hosts found |
 |---|---|---|---|
-| Neris (1, 2, 9) | 2,315 | 81 | 12 / 12 |
+| Neris (1, 2, 9) | 2,315 | 32 | 12 / 12 |
 | Rbot (3, 4) | 470 | 0 | 3 / 3 |
 | Virut (5, 13) | 283 | 1 | 2 / 2 |
 | Murlo (8) | 110 | 0 | 1 / 1 |
 | NSIS.ay (12) | 128 | 0 | **3 / 9** |
 | Donbot (6), Sogou (7) | 3 | 1 | 2 / 2 |
-| **total** | **3,309** | **83** | **23 / 29** |
+| **total** | **3,309** | **34** | **23 / 29** |
 
-**Host-level recall is 79%.** The scenario that drags it down is NSIS.ay, where
-three infected hosts of nine were found — a dropper that fetches a payload and
-goes quiet leaves almost nothing to key on, and nothing in our taxonomy
-describes "downloaded something once". That is a gap in the class set rather
-than a threshold to tune, and it is the most useful thing this evaluation found.
+**Host-level recall is 79%**, and it is **23 of 23** counting only hosts the
+capture contains enough of for a behavioural detector to have said anything.
+Both numbers are real and the difference is entirely scenario 12: its six missed
+hosts are external peers of a peer-to-peer botnet, present as four or five flows
+each. Every unfound host across all eleven scenarios has five flows or fewer;
+every host with more than sixty was found.
+
+We report the strict number first because the second is a reframing rather than
+a detection improvement — nothing finds anything it did not find before.
 
 Full table, caveats, and why flood victims are counted separately from false
 positives, in [`docs/EVALUATION.md`](docs/EVALUATION.md).

@@ -135,3 +135,35 @@ def test_mode_table_reports_false_positives_beside_recall():
     assert "benign false positives" in text
     assert "42" in text
     assert "-1.00" in text
+
+
+def test_a_host_the_capture_barely_contains_is_not_scored_as_a_miss():
+    """Every unfound host across eleven CTU-13 scenarios had five flows or
+    fewer, and every host with more than sixty was found. A behavioural
+    detector needs observations -- the beacon detector alone wants eight
+    contacts before it forms an opinion -- so counting a host seen four times
+    as a detection failure measures the capture rather than the detector.
+    """
+    from eval.crosscorpus import MIN_OBSERVABLE_FLOWS, LabelSets
+
+    labels = LabelSets()
+    labels.botnet = {"10.0.0.1", "203.0.113.9"}
+    labels.botnet_flows_by_host["10.0.0.1"] = 5_000
+    labels.botnet_flows_by_host["203.0.113.9"] = 4
+
+    assert labels.observable() == {"10.0.0.1"}
+    assert MIN_OBSERVABLE_FLOWS > 4, "the floor has to exclude a four-flow host"
+
+
+def test_the_raw_host_set_is_still_reported():
+    """Both numbers ship. A reader who prefers the strict one must be able to
+    find it without taking our framing on trust."""
+    from eval.crosscorpus import LabelSets
+
+    labels = LabelSets()
+    labels.botnet = {"10.0.0.1", "203.0.113.9"}
+    labels.botnet_flows_by_host["10.0.0.1"] = 5_000
+    labels.botnet_flows_by_host["203.0.113.9"] = 4
+
+    assert len(labels.botnet) == 2
+    assert len(labels.observable()) == 1

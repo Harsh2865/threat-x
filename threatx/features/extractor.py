@@ -39,6 +39,9 @@ class FeatureRow:
     sni: str = ""
     ja3: str = ""
     qname: str = ""
+    #: This host answers DNS for other clients, so the lookups on it are the
+    #: network's rather than its own.
+    is_resolver: bool = False
 
     def available(self, name: str) -> bool:
         return name in self.values and name not in self.unavailable
@@ -169,6 +172,7 @@ class FeatureExtractor:
         return FeatureRow(
             flow_id=rec.flow_id,
             ts_ns=rec.last_seen_ns,
+            is_resolver=self.dns.is_resolver(rec.key.ip_a if initiator_is_a else rec.key.ip_b),
             src_ip=rec.key.ip_a if initiator_is_a else rec.key.ip_b,
             dst_ip=rec.key.ip_b if initiator_is_a else rec.key.ip_a,
             dst_port=rec.key.port_b if initiator_is_a else rec.key.port_a,
