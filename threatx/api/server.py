@@ -15,10 +15,11 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from threatx.api.families import ATTACK_FAMILIES
 from threatx.api.store import AlertStore
 
 STATIC = Path(__file__).parent / "static"
@@ -124,6 +125,8 @@ def create_app(
             "latency_p50_ms": s.get("latency_p50_ms"),
             "latency_p95_ms": s.get("latency_p95_ms"),
             "latency_p99_ms": s.get("latency_p99_ms"),
+            "latency_last_ms": s.get("latency_last_ms"),
+            "latency_samples": s.get("latency_samples"),
             "alerts_suppressed": s.get("alerts_suppressed"),
             "disabled_detectors": s.get("disabled_detectors", {}),
             "anomaly": s.get("anomaly", {}),
@@ -177,6 +180,59 @@ def create_app(
     @app.get("/api/entities/{ip}")
     def entity(ip: str) -> dict:
         return store.entity_view(ip)
+
+    # -- attack injection ---------------------------------------------------
+    #
+    # These do not create alerts. They ask the running detector's source for
+    # traffic, which then has to be detected on its own merits like anything
+    # else. The request is appended to a file beside the alert log because the
+    # detection run is a separate process; it tails this the way the dashboard
+    # tails alerts, in the other direction.
+
+    inject_path = alerts.with_suffix(".inject.jsonl")
+
+    @app.get("/api/families")
+    def families() -> list[dict]:
+        return [f.to_dict() for f in ATTACK_FAMILIES]
+
+    @app.post("/api/inject")
+    async def inject(request: Request) -> dict:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="body must be JSON") from None
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="body must be an object")
+
+        family = body.get("family")
+        known = {f.name for f in ATTACK_FAMILIES}
+        if family not in known:
+            raise HTTPException(status_code=400, detail=f"unknown family {family!r}")
+
+        try:
+            duration = float(body.get("duration_s", 20))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="duration_s must be a number") from None
+        duration = max(1.0, min(duration, 120.0))
+
+        params = body.get("params")
+        if params is not None and not isinstance(params, dict):
+            raise HTTPException(status_code=400, detail="params must be an object")
+
+        line = json.dumps(
+            {"family": family, "duration_s": duration, "params": params or {}},
+            separators=(",", ":"),
+        )
+        try:
+            inject_path.parent.mkdir(parents=True, exist_ok=True)
+            with inject_path.open("a", encoding="utf-8", newline="\n") as fh:
+                fh.write(line + "\n")
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail=f"cannot queue: {exc}") from None
+
+        # Whether a detector fires is the detector's business, so this only
+        # promises the traffic was asked for.
+        return {"queued": True, "family": family, "duration_s": duration}
 
     @app.get("/api/ledger/verify")
     def ledger_verify() -> dict:

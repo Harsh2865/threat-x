@@ -17,6 +17,7 @@
 
 <nav class="tabs" role="tablist">
   <button class="tab active" data-screen="live" role="tab">Live</button>
+  <button class="tab" data-screen="console" role="tab">Attack console</button>
   <button class="tab" data-screen="alerts" role="tab">Alerts</button>
   <button class="tab" data-screen="incidents" role="tab">Incidents</button>
   <button class="tab" data-screen="entities" role="tab">Entities</button>
@@ -42,6 +43,36 @@
       <p class="hint">A host that only scanned is noise. A host that scanned and
       then called home is the thing worth waking someone for.</p>
       <div id="liveIncidents"></div>
+    </div>
+  </section>
+
+  <section id="console" class="screen">
+    <div class="card console-intro">
+      <h2>Launch traffic at the detector</h2>
+      <p class="hint">These controls generate <strong>packets</strong>, not alerts. What
+      you pick is synthesised into real frames, merged into the live capture, and put
+      through the same parser, feature planes and detectors as everything else &mdash;
+      which means the detector is free to miss it. Watch the Live tab.</p>
+    </div>
+    <div class="console-grid">
+      <div class="card" id="familyPicker">
+        <h2>1 &middot; Choose the behaviour</h2>
+        <div id="familyList"></div>
+      </div>
+      <div class="card" id="paramPanel">
+        <h2>2 &middot; Tune it</h2>
+        <div id="familyBlurb" class="hint">Pick a behaviour on the left.</div>
+        <div id="paramList"></div>
+        <div class="runrow">
+          <button id="runAttack" class="run" disabled>Run</button>
+          <span class="hint" id="runNote"></span>
+        </div>
+      </div>
+      <div class="card" id="launchLog">
+        <h2>3 &middot; What happened</h2>
+        <p class="hint">Each launch, and the alerts that followed it.</p>
+        <div id="launches"><p class="hint">Nothing launched yet.</p></div>
+      </div>
     </div>
   </section>
 
@@ -108,6 +139,40 @@
     </div>
   </section>
 </main>
+
+<div id="welcome" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <h2 id="welcomeTitle">Threat&#8209;X</h2>
+    <p class="lede">Detecting cyber threats in traffic that only travels one way.</p>
+
+    <h3>The constraint</h3>
+    <p>This runs behind a passive tap or a hardware data diode. It can never
+    re-contact a host, complete a handshake, or block anything. Every detection
+    below is made from watching alone &mdash; and that is enforced in the process,
+    not promised in a slide.</p>
+
+    <h3>What you are looking at</h3>
+    <ul>
+      <li><strong>Live</strong> &mdash; alerts as they are raised, with the kill-chain
+      incidents they group into.</li>
+      <li><strong>Attack console</strong> &mdash; launch traffic at it yourself and see
+      whether it is caught.</li>
+      <li><strong>Chain of custody</strong> &mdash; every alert hash-chained into a
+      Merkle-rooted, multi-signed ledger. Press the verify button; it recomputes.</li>
+      <li><strong>Pipeline health</strong> &mdash; including which detectors have stood
+      themselves down because this capture mode cannot support them.</li>
+    </ul>
+
+    <h3>Try this</h3>
+    <p>Open the <strong>Attack console</strong>, launch a UDP amplification, then watch
+    the Live tab. The alert that appears was detected, not scripted.</p>
+
+    <div class="modal-actions">
+      <button id="welcomeSkip" class="ghost">Skip</button>
+      <button id="welcomeGo" class="run">Get started</button>
+    </div>
+  </div>
+</div>
 
 <script src="/static/app.js"></script>
 </body>

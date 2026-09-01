@@ -378,6 +378,10 @@ def detect(
         bool,
         typer.Option("--loop", help="replay the capture end to end, for a demo that keeps moving"),
     ] = False,
+    live_inject: Annotated[
+        bool,
+        typer.Option("--live", help="loop, and take attacks asked for from the dashboard"),
+    ] = False,
     show: Annotated[int, typer.Option("--show", help="print the first N alerts")] = 12,
     incidents_out: Annotated[Path | None, typer.Option("--incidents")] = None,
     ledger: Annotated[bool, typer.Option("--ledger/--no-ledger")] = False,
@@ -388,7 +392,8 @@ def detect(
     """Replay a capture and emit scored, hash-chained alerts."""
     from threatx.detect.engine import DetectionEngine
     from threatx.fusion.incidents import STAGE_NAMES
-    from threatx.ingest.pcap import capture_sha256
+    from threatx.ingest.live import LiveSource
+    from threatx.ingest.pcap import capture_identity
     from threatx.ingest.pcap_replay import PcapReplaySource
     from threatx.pipeline import Pipeline
     from threatx.sink.jsonl import AlertSink
@@ -397,14 +402,33 @@ def detect(
     if capture_mode:
         cfg.capture.mode = CaptureMode(capture_mode)
 
-    source = PcapReplaySource(
-        path=pcap,
-        pace=speed > 0,
-        loop=loop,
-        speed=speed or 1.0,
-        vantage=cfg.capture.vantage,
-        fidelity=cfg.capture.fidelity,
-    )
+    # Hashed once, not once per use, and only in full when the run is a
+    # bounded batch. A 70 GB capture takes minutes to digest, which is time
+    # spent before the first packet is read.
+    capture_id = capture_identity(pcap, full=not (live_inject or loop))
+
+    # --live keeps the capture running underneath as background and takes
+    # episodes asked for from the dashboard. What arrives is traffic, not
+    # alerts: it goes through the same parser and detectors as everything else,
+    # and is allowed to be missed.
+    source: PcapReplaySource | LiveSource
+    if live_inject:
+        source = LiveSource(
+            path=pcap,
+            requests_path=out.with_suffix(".inject.jsonl"),
+            speed=speed or 1.0,
+            vantage=cfg.capture.vantage,
+            fidelity=cfg.capture.fidelity,
+        )
+    else:
+        source = PcapReplaySource(
+            path=pcap,
+            pace=speed > 0,
+            loop=loop,
+            speed=speed or 1.0,
+            vantage=cfg.capture.vantage,
+            fidelity=cfg.capture.fidelity,
+        )
     ledger_client = None
     if ledger:
         from threatx.ledger.client import BatchIndex, LedgerClient
@@ -416,7 +440,7 @@ def detect(
             max_alerts=cfg.ledger.block_alerts,
             interval_s=cfg.ledger.block_interval_s,
             policy_hash=cfg.policy_hash(),
-            capture_sha256=capture_sha256(pcap),
+            capture_sha256=capture_id,
         )
 
     shown = 0
@@ -436,9 +460,7 @@ def detect(
     # A paced replay stands in for a live feed, so alerts have to reach the file
     # as they happen rather than when the buffer fills.
     with AlertSink(out, autoflush=source.pace) as sink:
-        engine = DetectionEngine(
-            cfg, sink=sink, capture_sha256=capture_sha256(pcap), ledger=ledger_client
-        )
+        engine = DetectionEngine(cfg, sink=sink, capture_sha256=capture_id, ledger=ledger_client)
 
         def _run_stats() -> dict:
             stats = engine.stats.to_dict()
@@ -560,9 +582,18 @@ def serve(
 
     from threatx.api.server import create_app
 
+    # Not an error: the intended order for a live demo is to put the dashboard
+    # on screen empty and then start the detector, so a missing log usually
+    # means the run is seconds away rather than that anything is wrong. The
+    # store polls for it and picks it up when it appears. Refusing here made
+    # the documented order impossible.
     if not alerts.exists():
-        typer.echo(f"no alert log at {alerts} -- run `threatx detect` first", err=True)
-        raise typer.Exit(1)
+        typer.secho(
+            f"no alert log at {alerts} yet -- waiting for a detection run to create it",
+            fg=typer.colors.YELLOW,
+            err=True,
+        )
+        alerts.parent.mkdir(parents=True, exist_ok=True)
 
     app_ = create_app(
         alerts=alerts,

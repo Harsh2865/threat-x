@@ -9,6 +9,7 @@ quietly become an easier one.
 from __future__ import annotations
 
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -93,6 +94,19 @@ def alert_entity(threat_class: ThreatClass, row: FeatureRow) -> str:
     return row.dst_ip if threat_class in VICTIM_ORIENTED else row.src_ip
 
 
+#: How many recent alerts the latency percentiles are taken over.
+#:
+#: Every latency since the run began was kept before this, which made the
+#: figure describe the run's whole history: after a few hundred alerts a new
+#: sample moves p95 by nothing, so the number on the dashboard sat still while
+#: everything around it changed, and on a run left going all day it would never
+#: move again. It also grew without limit, one integer per alert forever.
+#: A window answers the question a live reader is actually asking -- how is it
+#: doing *now* -- and bounds the memory. Batch runs emit fewer alerts than this
+#: in total, so their reported figures are unchanged.
+LATENCY_WINDOW = 512
+
+
 @dataclass
 class EngineStats:
     alerts_emitted: int = 0
@@ -100,7 +114,7 @@ class EngineStats:
     implausible: int = 0
     escalations: int = 0
     rules_fired: int = 0
-    latency_ms: list[int] = field(default_factory=list)
+    latency_ms: deque[int] = field(default_factory=lambda: deque(maxlen=LATENCY_WINDOW))
     disabled_detectors: dict[str, str] = field(default_factory=dict)
     incidents: int = 0
     multi_stage_incidents: int = 0
@@ -122,6 +136,13 @@ class EngineStats:
             "latency_p50_ms": self.percentile(50),
             "latency_p95_ms": self.percentile(95),
             "latency_p99_ms": self.percentile(99),
+            # Percentiles are the right measure and a poor live indicator: three
+            # new samples cannot move the 95th of five hundred, so the figure
+            # sits still while alerts arrive. The newest one moves every time,
+            # and answers a question an operator has anyway -- how long ago did
+            # the detector know about the thing it just told me.
+            "latency_last_ms": float(self.latency_ms[-1]) if self.latency_ms else 0.0,
+            "latency_samples": len(self.latency_ms),
             "disabled_detectors": self.disabled_detectors,
             "incidents": self.incidents,
             "multi_stage_incidents": self.multi_stage_incidents,

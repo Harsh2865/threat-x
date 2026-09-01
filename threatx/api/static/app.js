@@ -57,6 +57,24 @@ document.querySelectorAll(".tab").forEach((tab) => {
 
 /* -- live ---------------------------------------------------------------- */
 
+const TILE_HELP = {
+  Alerts: "Detections raised in this run. One host can raise several.",
+  Critical:
+    "Highest severity band. Reserved for a host showing more than one stage of a kill chain.",
+  High: "Serious enough to act on, but a single behaviour rather than a sequence.",
+  Incidents:
+    "Alerts grouped by host and ordered along the kill chain. Multi-stage ones are the point: a host that only scanned is noise, a host that scanned and then called home is not.",
+  "Capture mode":
+    "Which directions of a conversation the tap can see. Bidirectional means both halves are visible. It does NOT mean this system can transmit -- it cannot, ever.",
+  Suppressed:
+    "Repeat detections folded into an existing alert instead of raising a new one. Without this a single flood would emit tens of thousands.",
+  "p95 latency":
+    "Time from the packets arriving to the alert existing, for the slowest one in twenty of the last few hundred alerts. A percentile barely moves when a few alerts arrive, so the latest one is shown beside it.",
+  "Ledger height": "Blocks committed to the evidence chain. Each is Merkle-rooted and signed by three nodes.",
+  Vetoed:
+    "Model verdicts thrown out because the evidence could not support the class claimed -- an amplification attack over TCP, say. The classifier is allowed to be sensitive, not to contradict what a class means.",
+};
+
 function renderTiles(s) {
   const sev = s.by_severity || {};
   const st = s.stats || {};
@@ -78,7 +96,14 @@ function renderTiles(s) {
       s.degraded ? "high" : "good",
     ],
     ["Suppressed", fmt(st.alerts_suppressed), "folded into repeats", ""],
-    ["p95 latency", (st.latency_p95_ms ?? "—") + " ms", "detection to alert", ""],
+    [
+      "p95 latency",
+      (st.latency_p95_ms ?? "—") + " ms",
+      st.latency_last_ms !== undefined && st.latency_last_ms !== null
+        ? `latest ${fmt(st.latency_last_ms)} ms · over ${fmt(st.latency_samples)} alerts`
+        : "detection to alert",
+      "",
+    ],
   ];
   // Requirement (d) wants the measured rate on screen at all times, and the
   // ledger height is what makes the chain visible without leaving this tab.
@@ -97,7 +122,19 @@ function renderTiles(s) {
   box.replaceChildren();
   for (const [k, v, n, cls] of tiles) {
     const t = el("div", "tile" + (cls ? " " + cls : ""));
-    t.append(el("div", "k", k), el("div", "v", String(v)), el("div", "n", n));
+    const key = el("div", "k");
+    key.append(document.createTextNode(k));
+    // Every number explains itself. A judge who does not know what a suppressed
+    // alert is should be able to find out without asking the presenter, and the
+    // presenter should not have to spend the slot defining terms.
+    if (TILE_HELP[k]) {
+      const info = el("span", "info", "i");
+      info.title = TILE_HELP[k];
+      info.setAttribute("aria-label", TILE_HELP[k]);
+      info.tabIndex = 0;
+      key.append(info);
+    }
+    t.append(key, el("div", "v", String(v)), el("div", "n", n));
     box.append(t);
   }
 }
@@ -489,18 +526,251 @@ function connect() {
       if (ev.type === "summary") {
         applySummary(ev.data);
         touched = true;
+      } else if (ev.type === "alert") {
+        noteAlert(ev.data);
       }
     }
     if (touched) refreshLiveIncidents();
   };
 }
 
+/* -- attack console ------------------------------------------------------- */
+
+const STAGE_ORDER = ["reconnaissance", "command and control", "exfiltration", "impact"];
+let families = [];
+let chosen = null;
+let launches = [];
+
+function paramValue(p) {
+  const node = document.querySelector(`[data-param="${p.name}"]`);
+  if (!node) return p.default;
+  if (p.kind === "int") return parseInt(node.value, 10);
+  if (p.kind === "float") return parseFloat(node.value);
+  return node.value;
+}
+
+function renderParams() {
+  const box = $("#paramList");
+  box.replaceChildren();
+  $("#familyBlurb").textContent = chosen ? chosen.blurb : "Pick a behaviour on the left.";
+  if (!chosen) {
+    $("#runAttack").disabled = true;
+    return;
+  }
+  for (const p of chosen.params) {
+    const row = el("div", "param");
+    const lab = el("label");
+    lab.append(document.createTextNode(p.label));
+    if (p.help) {
+      const i = el("span", "info", "i");
+      i.title = p.help;
+      i.setAttribute("aria-label", p.help);
+      i.tabIndex = 0;
+      lab.append(i);
+    }
+    row.append(lab);
+
+    let input;
+    if (p.kind === "choice") {
+      input = el("select");
+      for (const c of p.choices) {
+        const o = el("option", null, c);
+        o.value = c;
+        if (c === p.default) o.selected = true;
+        input.append(o);
+      }
+    } else if (p.kind === "text") {
+      input = el("input");
+      input.type = "text";
+      input.value = p.default;
+      input.spellcheck = false;
+    } else {
+      input = el("input");
+      input.type = "range";
+      input.min = p.minimum;
+      input.max = p.maximum;
+      input.step = p.step || 1;
+      input.value = p.default;
+      const out = el("span", "pval", String(p.default));
+      input.addEventListener("input", () => (out.textContent = input.value));
+      row.append(input, out);
+      input.dataset.param = p.name;
+      box.append(row);
+      continue;
+    }
+    input.dataset.param = p.name;
+    row.append(input);
+    box.append(row);
+  }
+
+  const dur = el("div", "param");
+  const dlab = el("label");
+  dlab.append(document.createTextNode("Duration (s)"));
+  const di = el("span", "info", "i");
+  di.title = "How long the behaviour runs for. Short is enough -- detectors need evidence, not patience.";
+  di.tabIndex = 0;
+  dlab.append(di);
+  const dinput = el("input");
+  dinput.type = "range";
+  dinput.min = 5;
+  dinput.max = 90;
+  dinput.step = 5;
+  dinput.value = 20;
+  dinput.id = "durationInput";
+  const dout = el("span", "pval", "20");
+  dinput.addEventListener("input", () => (dout.textContent = dinput.value));
+  dur.append(dlab, dinput, dout);
+  box.append(dur);
+
+  $("#runAttack").disabled = false;
+}
+
+function renderFamilies() {
+  const box = $("#familyList");
+  box.replaceChildren();
+  const byStage = new Map();
+  for (const f of families) {
+    if (!byStage.has(f.stage)) byStage.set(f.stage, []);
+    byStage.get(f.stage).push(f);
+  }
+  const stages = [...byStage.keys()].sort(
+    (a, b) => STAGE_ORDER.indexOf(a) - STAGE_ORDER.indexOf(b)
+  );
+  for (const stage of stages) {
+    box.append(el("div", "stage-head", titleCase(stage)));
+    for (const f of byStage.get(stage)) {
+      const b = el("button", "famcard" + (chosen && chosen.name === f.name ? " on" : ""));
+      b.append(el("span", "famname", f.label), el("span", "famtac", f.tactic));
+      b.addEventListener("click", () => {
+        chosen = f;
+        renderFamilies();
+        renderParams();
+      });
+      box.append(b);
+    }
+  }
+}
+
+function renderLaunches() {
+  const box = $("#launches");
+  box.replaceChildren();
+  if (!launches.length) {
+    box.append(el("p", "hint", "Nothing launched yet."));
+    return;
+  }
+  for (const l of launches) {
+    const row = el("div", "launch");
+    const head = el("div", "launch-head");
+    head.append(el("strong", null, l.label), el("span", "hint", l.at));
+    row.append(head);
+    const state = el("div", "launch-state " + (l.caught ? "caught" : "waiting"));
+    state.textContent = l.caught
+      ? `detected — ${l.caught}`
+      : "traffic queued, waiting for the detector";
+    row.append(state);
+    box.append(row);
+  }
+}
+
+async function loadFamilies() {
+  try {
+    families = await api("/api/families");
+    renderFamilies();
+  } catch (e) {
+    $("#familyList").replaceChildren(el("p", "hint", "Could not load families: " + e.message));
+  }
+}
+
+async function runAttack() {
+  if (!chosen) return;
+  const btn = $("#runAttack");
+  btn.disabled = true;
+  const params = {};
+  for (const p of chosen.params) params[p.name] = paramValue(p);
+  const durNode = $("#durationInput");
+  const duration = durNode ? parseFloat(durNode.value) : 20;
+  try {
+    const res = await fetch("/api/inject", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ family: chosen.name, params, duration_s: duration }),
+    });
+    if (!res.ok) {
+      const detail = await res.text();
+      $("#runNote").textContent = "refused: " + detail;
+    } else {
+      const at = new Date();
+      launches.unshift({
+        family: chosen.name,
+        label: `${chosen.label} · ${duration}s`,
+        at: clock.format(at),
+        caught: null,
+      });
+      launches = launches.slice(0, 8);
+      renderLaunches();
+      $("#runNote").textContent =
+        "queued. It has to be detected on its own merits — watch the Live tab.";
+    }
+  } catch (e) {
+    $("#runNote").textContent = "could not reach the server: " + e.message;
+  }
+  btn.disabled = false;
+}
+
+// An alert whose class matches something launched recently is almost certainly
+// the consequence of it. "Almost certainly" is the honest word: the background
+// capture is real traffic and can raise the same class on its own.
+function noteAlert(alert) {
+  const cls = alert && alert.threat_class;
+  if (!cls) return;
+  for (const l of launches) {
+    if (!l.caught && l.family === cls) {
+      l.caught = `${titleCase(cls)} on ${(alert.entity || {}).value || "?"}`;
+      renderLaunches();
+      return;
+    }
+  }
+}
+
+/* -- first run ------------------------------------------------------------ */
+
+const SEEN_KEY = "threatx.welcomed";
+
+function showWelcome() {
+  const box = $("#welcome");
+  if (!box) return;
+  let seen = false;
+  try {
+    seen = localStorage.getItem(SEEN_KEY) === "1";
+  } catch {
+    seen = false; // private window, or storage blocked
+  }
+  if (seen) return;
+  box.hidden = false;
+  const close = () => {
+    box.hidden = true;
+    try {
+      localStorage.setItem(SEEN_KEY, "1");
+    } catch {
+      /* nothing to do; it reappears next time, which is harmless */
+    }
+  };
+  $("#welcomeSkip").addEventListener("click", close);
+  $("#welcomeGo").addEventListener("click", () => {
+    close();
+    document.querySelector('[data-screen="console"]').click();
+  });
+}
+
 (async function boot() {
   try {
     applySummary(await api("/api/summary"));
     await refreshLiveIncidents();
+    await loadFamilies();
   } catch (e) {
     console.error(e);
   }
+  $("#runAttack").addEventListener("click", runAttack);
+  showWelcome();
   connect();
 })();

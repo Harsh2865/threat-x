@@ -581,3 +581,38 @@ def test_emitted_alerts_form_an_intact_chain(attack_pcap, tmp_path):
     result = verify_chain(tmp_path / "alerts.jsonl")
     assert result.ok
     assert result.records > 0
+
+
+def test_latency_reports_the_recent_run_not_the_whole_history():
+    """A run left going all day accumulated one latency per alert for ever, and
+    the percentile over all of them stopped moving: after a few hundred samples
+    a new one shifts p95 by nothing, so the figure on a live dashboard sat
+    still while every number beside it changed. It also grew without bound.
+    """
+    from threatx.detect.engine import LATENCY_WINDOW, EngineStats
+
+    stats = EngineStats()
+    for _ in range(5_000):
+        stats.latency_ms.append(100)
+    assert stats.percentile(95) == 100.0
+
+    # Conditions change. The figure has to follow, and reasonably soon.
+    for _ in range(LATENCY_WINDOW + 50):
+        stats.latency_ms.append(4_000)
+    assert stats.percentile(95) == 4_000.0
+
+    assert len(stats.latency_ms) == LATENCY_WINDOW, "the window has to bound memory too"
+
+
+def test_a_short_run_is_unaffected_by_the_window():
+    """Batch runs emit far fewer alerts than the window holds, so every number
+    already published stays exactly what it was."""
+    from threatx.detect.engine import LATENCY_WINDOW, EngineStats
+
+    stats = EngineStats()
+    samples = [3, 9, 27, 81, 243]
+    assert len(samples) < LATENCY_WINDOW
+    for v in samples:
+        stats.latency_ms.append(v)
+    assert stats.percentile(50) == 27.0
+    assert stats.percentile(99) == 243.0

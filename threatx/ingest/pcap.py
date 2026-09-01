@@ -140,6 +140,11 @@ class PcapWriter:
         self.close()
 
 
+#: How much of a capture the cheap identity covers. Enough that two different
+#: captures will not collide in practice; small enough to read instantly.
+PREFIX_BYTES = 64 << 20
+
+
 def capture_sha256(path: str | Path) -> str:
     """Hash of the whole capture, stamped into every alert's provenance.
 
@@ -154,3 +159,35 @@ def capture_sha256(path: str | Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def capture_identity(path: str | Path, full: bool = True) -> str:
+    """Identify the capture an alert came from.
+
+    `full` gives the digest of the whole file, which is what a forensic reader
+    wants and what the batch path uses.
+
+    A live run cannot afford it and, on a real deployment, could not do it at
+    all: hashing a 70 GB capture takes minutes before the first packet is even
+    read, and a tap has no complete file to hash in the first place. So the
+    streaming path covers the first 64 MiB and the length, and says so in the
+    value itself -- the prefix is part of the string, so nothing downstream can
+    mistake this for a whole-file digest or quote it as one.
+    """
+    if full:
+        return capture_sha256(path)
+
+    from hashlib import sha256
+
+    p = Path(path)
+    h = sha256()
+    read = 0
+    with p.open("rb") as fh:
+        while read < PREFIX_BYTES:
+            chunk = fh.read(min(1 << 20, PREFIX_BYTES - read))
+            if not chunk:
+                break
+            h.update(chunk)
+            read += len(chunk)
+    h.update(str(p.stat().st_size).encode())
+    return f"prefix64m+len:{h.hexdigest()}"
