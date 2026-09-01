@@ -166,3 +166,81 @@ def test_malformed_lines_are_counted_not_fatal(tmp_path: Path):
     store = AlertStore(p)
     assert store.load() == 1
     assert store.malformed == 1
+
+
+def test_ledger_state_is_read_from_the_chain_not_the_record(tmp_path):
+    """An alert is written the moment it is raised, which is before the ledger
+    has batched it, and the log is append-only -- so the ledger_status inside
+    the record says "pending" for ever, even once the alert is anchored.
+    Reading that field as current state told the dashboard every one of several
+    thousand anchored alerts was still waiting.
+    """
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from threatx.api.server import create_app
+
+    anchored_hash = "a" * 64
+    waiting_hash = "b" * 64
+
+    alerts = tmp_path / "a.jsonl"
+    alerts.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "alert_id": name,
+                    "threat_class": "c2_beaconing",
+                    "severity": "high",
+                    "detected_at": "2026-09-01T00:00:00Z",
+                    "entity": {"value": "10.0.0.1"},
+                    # Both records claim pending, because both were written
+                    # before either could have been committed.
+                    "provenance": {"record_hash": h, "ledger_status": "pending"},
+                }
+            )
+            for name, h in (("anchored", anchored_hash), ("waiting", waiting_hash))
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    ledger = tmp_path / "ledger"
+    ledger.mkdir()
+    (ledger / "batches.jsonl").write_text(
+        json.dumps({"index": 0, "records": [anchored_hash]}) + "\n", encoding="utf-8"
+    )
+
+    client = TestClient(create_app(alerts=alerts, ledger_dir=ledger))
+    rows = {r["alert_id"]: r["ledger_state"] for r in client.get("/api/alerts").json()}
+
+    assert rows["anchored"] == "committed"
+    assert rows["waiting"] == "pending"
+    assert client.get("/api/health").json()["alerts_anchored"] == 1
+
+
+def test_without_a_ledger_everything_reads_pending(tmp_path):
+    """Serving an alert log with no chain beside it must not claim anything is
+    committed."""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from threatx.api.server import create_app
+
+    alerts = tmp_path / "a.jsonl"
+    alerts.write_text(
+        json.dumps(
+            {
+                "alert_id": "x",
+                "threat_class": "dga_domain",
+                "severity": "high",
+                "entity": {"value": "10.0.0.2"},
+                "provenance": {"record_hash": "c" * 64, "ledger_status": "committed"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    client = TestClient(create_app(alerts=alerts))
+    assert client.get("/api/alerts").json()[0]["ledger_state"] == "pending"

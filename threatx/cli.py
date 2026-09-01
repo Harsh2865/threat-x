@@ -462,6 +462,21 @@ def detect(
     with AlertSink(out, autoflush=source.pace) as sink:
         engine = DetectionEngine(cfg, sink=sink, capture_sha256=capture_id, ledger=ledger_client)
 
+        # Packet rate is measured between publishes rather than averaged over
+        # the run: a live reader wants to know what the tap is carrying now, and
+        # a lifetime average stops moving within a minute of starting.
+        rate_state = {"at": time.monotonic(), "packets": 0, "pps": 0.0}
+
+        def _packet_rate() -> float:
+            now = time.monotonic()
+            packets = source.stats.packets_in
+            elapsed = now - rate_state["at"]
+            if elapsed >= 0.5:
+                rate_state["pps"] = max(0.0, (packets - rate_state["packets"]) / elapsed)
+                rate_state["at"] = now
+                rate_state["packets"] = packets
+            return round(rate_state["pps"], 1)
+
         def _run_stats() -> dict:
             stats = engine.stats.to_dict()
             stats.update(
@@ -474,6 +489,10 @@ def detect(
                     "capture_mode": cfg.capture.mode.value,
                     "degraded": engine.degraded,
                     "chain_head": sink.prev_hash,
+                    "packets_in": source.stats.packets_in,
+                    "bytes_in": source.stats.bytes_in,
+                    "packets_per_s": _packet_rate(),
+                    "drop_pct": round(source.stats.drop_pct, 3),
                 }
             )
             return stats

@@ -33,8 +33,23 @@ class Health:
 
 
 class AlertStore:
-    def __init__(self, alerts_path: Path, incidents_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        alerts_path: Path,
+        incidents_path: Path | None = None,
+        ledger_dir: Path | None = None,
+    ) -> None:
         self.alerts_path = Path(alerts_path)
+        # An alert is written the moment it is raised, which is before the
+        # ledger has batched and committed it, and the log is append-only by
+        # design -- so the ledger_status recorded in the record says "pending"
+        # for ever, even once the alert is anchored. Reading that field as if
+        # it were current state told the dashboard every alert was unanchored
+        # while the chain held thousands of them. Anchoring is a question for
+        # the ledger, so it gets asked there.
+        self.batches_path = Path(ledger_dir) / "batches.jsonl" if ledger_dir else None
+        self.anchored: set[str] = set()
+        self._batch_offset = 0
         self.incidents_path = (
             Path(incidents_path)
             if incidents_path
@@ -105,6 +120,7 @@ class AlertStore:
                     added += 1
         self._load_incidents()
         self._load_run()
+        self._load_anchors()
         return added
 
     def _index(self, alert: dict) -> None:
@@ -118,6 +134,53 @@ class AlertStore:
             self.by_entity[entity].append(alert)
         self.by_class[alert.get("threat_class", "unknown")] += 1
         self.by_severity[alert.get("severity", "unknown")] += 1
+
+    def _load_anchors(self) -> None:
+        """Record hashes the ledger has committed, read forward from last time.
+
+        The batch index is append-only, so this only ever reads what is new.
+        """
+        if self.batches_path is None or not self.batches_path.exists():
+            return
+        try:
+            size = self.batches_path.stat().st_size
+            if size < self._batch_offset:  # a reset replaced the ledger
+                self._batch_offset = 0
+                self.anchored.clear()
+            if size == self._batch_offset:
+                return
+            with self.batches_path.open("r", encoding="utf-8", newline="") as fh:
+                fh.seek(self._batch_offset)
+                while True:
+                    line = fh.readline()
+                    if not line:
+                        break
+                    if not line.endswith("\n"):
+                        break  # half-written; pick it up next poll
+                    self._batch_offset = fh.tell()
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        batch = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    for h in batch.get("records") or ():
+                        self.anchored.add(h)
+        except OSError:
+            return
+
+    def ledger_state(self, alert: dict) -> str:
+        """Where this alert stands in the chain, now rather than when written."""
+        record_hash = (alert.get("provenance") or {}).get("record_hash")
+        if record_hash and record_hash in self.anchored:
+            return "committed"
+        return "pending"
+
+    def annotate(self, alert: dict) -> dict:
+        """Stamp the live ledger state onto a record on its way out."""
+        alert["ledger_state"] = self.ledger_state(alert)
+        return alert
 
     def _load_incidents(self) -> None:
         if not self.incidents_path.exists():

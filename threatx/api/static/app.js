@@ -31,6 +31,15 @@ const shortTime = (iso) => {
 };
 const titleCase = (s) => String(s || "").replace(/_/g, " ");
 
+// The tap's vantage, said in words that cannot be mistaken for a claim about
+// what the system can transmit -- which is nothing, ever.
+const VANTAGE = {
+  bidirectional: "both directions",
+  egress_only: "outbound only",
+  ingress_only: "inbound only",
+};
+const vantage = (mode) => VANTAGE[mode] || titleCase(mode) || "unknown";
+
 let summary = { by_class: {}, by_severity: {} };
 let currentAlerts = [];
 
@@ -64,8 +73,8 @@ const TILE_HELP = {
   High: "Serious enough to act on, but a single behaviour rather than a sequence.",
   Incidents:
     "Alerts grouped by host and ordered along the kill chain. Multi-stage ones are the point: a host that only scanned is noise, a host that scanned and then called home is not.",
-  "Capture mode":
-    "Which directions of a conversation the tap can see. Bidirectional means both halves are visible. It does NOT mean this system can transmit -- it cannot, ever.",
+  "Tap vantage":
+    "Which halves of a conversation the tap can see. Both directions means request and reply are visible. It says nothing about what this system can send: it cannot transmit at all, in any mode, which is what unidirectional means.",
   Suppressed:
     "Repeat detections folded into an existing alert instead of raising a new one. Without this a single flood would emit tens of thousands.",
   "p95 latency":
@@ -81,8 +90,14 @@ function renderTiles(s) {
   const ledger = st.ledger || {};
   const tiles = [
     ["Alerts", fmt(s.alerts), `${fmt(s.entities)} distinct entities`, ""],
-    ["Critical", fmt(sev.critical || 0), "highest severity band", sev.critical ? "critical" : ""],
-    ["High", fmt(sev.high || 0), "", sev.high ? "high" : ""],
+    [
+      "Critical",
+      fmt(sev.critical || 0),
+      sev.critical ? "highest severity band" : "none so far",
+      sev.critical ? "critical" : "",
+      true,
+    ],
+    ["High", fmt(sev.high || 0), "", "high", true],
     [
       "Incidents",
       fmt(s.incidents),
@@ -90,10 +105,10 @@ function renderTiles(s) {
       s.multi_stage_incidents ? "high" : "",
     ],
     [
-      "Capture mode",
-      titleCase(s.capture_mode),
-      s.degraded ? "degraded vantage" : "full vantage",
-      s.degraded ? "high" : "good",
+      "Tap vantage",
+      vantage(s.capture_mode),
+      s.degraded ? "degraded — half the conversation" : "sees both halves · sends nothing",
+      "accent",
     ],
     ["Suppressed", fmt(st.alerts_suppressed), "folded into repeats", ""],
     [
@@ -108,22 +123,24 @@ function renderTiles(s) {
   // Requirement (d) wants the measured rate on screen at all times, and the
   // ledger height is what makes the chain visible without leaving this tab.
   if (ledger.height !== undefined) {
-    tiles.push(["Ledger height", fmt(ledger.height), `${fmt(ledger.backlog)} pending`, "good"]);
+    tiles.push(["Ledger height", fmt(ledger.height), `${fmt(ledger.backlog)} pending`, ""]);
   }
   if (st.implausible_verdicts) {
     tiles.push([
       "Vetoed",
       fmt(st.implausible_verdicts),
-      "model verdicts the evidence could not support",
+      "evidence did not support the class",
       "",
     ]);
   }
   const box = $("#tiles");
   box.replaceChildren();
-  for (const [k, v, n, cls] of tiles) {
+  for (const [k, v, n, cls, chip] of tiles) {
     const t = el("div", "tile" + (cls ? " " + cls : ""));
     const key = el("div", "k");
-    key.append(document.createTextNode(k));
+    // Severity tiles wear their band as a chip rather than a plain label, so
+    // the worst number on the screen is findable by colour alone.
+    key.append(chip ? el("span", "chiplabel", k) : document.createTextNode(k));
     // Every number explains itself. A judge who does not know what a suppressed
     // alert is should be able to find out without asking the presenter, and the
     // presenter should not have to spend the slot defining terms.
@@ -134,7 +151,9 @@ function renderTiles(s) {
       info.tabIndex = 0;
       key.append(info);
     }
-    t.append(key, el("div", "v", String(v)), el("div", "n", n));
+    const value = el("div", "v", String(v));
+    if (String(v).length > 9) value.classList.add("long");
+    t.append(key, value, el("div", "n", n));
     box.append(t);
   }
 }
@@ -155,16 +174,20 @@ function barChart(target, counts, bySeverity = false) {
     ? SEVERITY_ORDER.filter((k) => k in counts).map((k) => [k, counts[k]])
     : entries.sort((a, b) => b[1] - a[1]);
   const max = Math.max(...entries.map((e) => e[1]), 1);
-  for (const [name, count] of entries) {
+  entries.forEach(([name, count], i) => {
     const row = el("div", "bar");
     row.append(el("div", null, titleCase(name)));
     const track = el("div", "track");
-    const fill = el("div", "fill" + (bySeverity ? " " + name : ""));
+    // Severity keeps its own palette. Class bars are ranked by volume so the
+    // busiest reads loudest without borrowing a severity colour it has not
+    // earned -- red in particular is critical's and nothing else's.
+    const tint = bySeverity ? name : "rank" + Math.min(3, i + 1);
+    const fill = el("div", "fill " + tint);
     fill.style.width = Math.max(2, (count / max) * 100) + "%";
     track.append(fill);
     row.append(track, el("div", "num", fmt(count)));
     node.append(row);
-  }
+  });
 }
 
 function applySummary(s) {
@@ -172,7 +195,7 @@ function applySummary(s) {
   renderTiles(s);
   barChart("#classChart", s.by_class);
   barChart("#sevChart", s.by_severity, true);
-  $("#mode").textContent = "capture: " + titleCase(s.capture_mode);
+  $("#mode").textContent = vantage(s.capture_mode).toUpperCase();
   fillFilter("#fClass", s.by_class);
   fillFilter("#fSeverity", s.by_severity);
 }
@@ -217,7 +240,7 @@ function renderAlerts(rows) {
   for (const a of rows) {
     const sev = a.severity || "low";
     const tr = el("tr", `sev sev-${sev}`);
-    const anchored = (a.provenance || {}).ledger_status === "committed";
+    const anchored = a.ledger_state === "committed";
     tr.append(
       el("td", "mono", shortTime(a.detected_at)),
       el("td", null, titleCase(a.threat_class)),
@@ -225,11 +248,11 @@ function renderAlerts(rows) {
       el("td", "mono", (a.confidence ?? 0).toFixed(2)),
       el("td", "mono", (a.entity || {}).value || "—"),
       el("td", "mono", (a.detection_latency_ms ?? "—") + " ms"),
-      cell(badge(anchored ? "anchored" : (a.provenance || {}).ledger_status || "pending", anchored))
+      cell(badge(anchored ? "committed" : "pending", anchored))
     );
     tr.addEventListener("click", () => {
-      body.querySelectorAll("tr.selected").forEach((n) => n.classList.remove("selected"));
-      tr.classList.add("selected");
+      body.querySelectorAll("tr.on").forEach((n) => n.classList.remove("on"));
+      tr.classList.add("on");
       showEvidence(a);
     });
     body.append(tr);
@@ -242,10 +265,12 @@ function cell(child) {
   return td;
 }
 function pill(sev) {
-  return el("span", `pill ${sev}`, sev.toUpperCase());
+  return el("span", `badge ${sev}`, sev.toUpperCase());
 }
+// Ledger state is a status, never a control. "pending" or "committed" -- the
+// enclave has no return path, so there is no allow/block to offer.
 function badge(text, ok) {
-  return el("span", "badge" + (ok ? " anchored" : ""), text);
+  return el("span", "chip" + (ok ? " committed" : ""), text);
 }
 
 function showEvidence(a) {
@@ -332,26 +357,42 @@ $("#fApply").addEventListener("click", loadAlerts);
 
 /* -- incidents ----------------------------------------------------------- */
 
+//: The end of a kill chain. Reaching one of these is what separates a host
+//: worth waking someone for from a host that was merely noisy.
+const TERMINAL_STAGES = new Set(["exfiltration", "impact"]);
+
 function incidentCard(i) {
-  const node = el("div", "incident" + (i.multi_stage ? " multi" : ""));
+  const severity = i.severity || "low";
+  const node = el("div", "incident" + (severity === "critical" ? " critical" : ""));
   const head = el("div", "row");
-  head.append(pill(i.severity || "low"), el("span", "mono", "  " + i.entity));
+  head.append(pill(severity), el("span", "who", i.entity));
   node.append(head);
-  const stage = el("div", "stage");
+
+  // The trail reads left to right along the kill chain. The accent marks a
+  // chain that reached its end -- data leaving, or damage done -- and not
+  // merely the rightmost chip: a host that got as far as calling home is
+  // serious, but red is the colour of the worst thing on the screen and it
+  // has to keep meaning that.
+  const trail = el("div", "trail");
   const stages = i.stages || [];
-  stages.forEach((s, idx) => {
-    if (idx) stage.append(el("span", "arrow", "→"));
-    const step = el("span", "step" + (idx === stages.length - 1 && stages.length > 1 ? " terminal" : ""), s);
-    stage.append(step);
+  stages.forEach((name, idx) => {
+    if (idx) trail.append(el("span", "arrow", "→"));
+    const terminal =
+      TERMINAL_STAGES.has(String(name).toLowerCase()) &&
+      idx === stages.length - 1 &&
+      stages.length > 1;
+    // A chain that reached its end is emphasised. It goes red only when the
+    // incident is critical, because red is that band's colour and borrowing it
+    // for a medium-severity chain would make the worst thing on the screen
+    // harder to find, not easier.
+    const cls = terminal ? (severity === "critical" ? " last critical" : " last") : "";
+    trail.append(el("span", "stage" + cls, name));
   });
-  node.append(stage);
+  node.append(trail);
+
   node.append(el("div", "summary", i.summary || ""));
   node.append(
-    el(
-      "div",
-      "hint",
-      `${i.alerts} alerts · ${(i.tactics || []).join(", ")} · ${i.incident_id}`
-    )
+    el("div", "meta", `${i.alerts} alerts · ${(i.tactics || []).join(", ")} · ${i.incident_id}`)
   );
   return node;
 }
@@ -443,7 +484,7 @@ async function loadChain() {
       el("td", "mono", String(b.merkle_root || "").slice(0, 24) + "…"),
       el("td", "mono", fmt((b.record_hashes || []).length || b.alert_count)),
       el("td", "mono", fmt(Object.keys(b.signatures || {}).length)),
-      el("td", "mono", shortTime(b.committed_at))
+      el("td", "mono", shortTime(b.created_at || (b.window || {}).end))
     );
     body.append(tr);
   }
@@ -468,20 +509,28 @@ async function loadHealth() {
   const kv = el("div", "kv");
   const anomaly = h.anomaly || {};
   const pairs = [
-    ["Capture mode", titleCase(h.capture_mode)],
+    ["Tap vantage", `${vantage(h.capture_mode)} (${h.capture_mode})`],
     ["Degraded", String(h.degraded)],
+    ["Packets ingested", fmt(h.packets_in)],
+    ["Packet rate", h.packets_per_s === null || h.packets_per_s === undefined ? "—" : `${fmt(h.packets_per_s)} pkt/s`],
+    // Reported rather than swallowed: a throughput figure that hides a discard
+    // rate is worse than a lower honest one.
+    ["Dropped", h.drop_pct === null || h.drop_pct === undefined ? "—" : `${h.drop_pct} %`],
     ["Alerts held", fmt(h.alerts)],
     ["Alerts suppressed", fmt(h.alerts_suppressed)],
     ["Latency p50 / p95 / p99", `${h.latency_p50_ms ?? "—"} / ${h.latency_p95_ms ?? "—"} / ${h.latency_p99_ms ?? "—"} ms`],
     ["Malformed alert lines", fmt(h.malformed_lines)],
     ["Dashboard clients", fmt(h.clients)],
     ["Chain head", h.chain_head || "—"],
+    // The chain's own lifetime count, which spans previous runs and so is not
+    // the number of alerts this dashboard is holding. Labelled for what it is.
+    ["Record hashes in chain", fmt(h.alerts_anchored)],
     ["Anomaly tier ready", String(anomaly.ready ?? "—")],
     ["Anomaly baseline population", fmt(anomaly.population)],
     ["Anomaly withheld over budget", fmt(anomaly.withheld_over_budget)],
     ["Anomaly drift events", fmt(anomaly.drift_events)],
   ];
-  for (const [k, v] of pairs) kv.append(el("div", "k", k), el("div", "mono", String(v)));
+  for (const [k, v] of pairs) kv.append(el("div", "k", k), el("div", "val", String(v)));
   box.append(kv);
 
   const disabled = h.disabled_detectors || {};
@@ -505,12 +554,12 @@ function connect() {
   const ws = new WebSocket(`${proto}://${location.host}/ws`);
 
   ws.onopen = () => {
-    link.className = "chip ok";
-    link.replaceChildren(el("i", "dot"), document.createTextNode("live"));
+    link.className = "hcard live";
+    $("#linkState").textContent = "live";
   };
   ws.onclose = () => {
-    link.className = "chip bad";
-    link.replaceChildren(el("i", "dot"), document.createTextNode("reconnecting"));
+    link.className = "hcard down";
+    $("#linkState").textContent = "reconnecting";
     setTimeout(connect, 2000);
   };
   ws.onmessage = (msg) => {
@@ -528,10 +577,131 @@ function connect() {
         touched = true;
       } else if (ev.type === "alert") {
         noteAlert(ev.data);
+        noteTraffic(ev.data);
       }
     }
     if (touched) refreshLiveIncidents();
   };
+}
+
+/* -- live traffic --------------------------------------------------------- */
+
+// The graph is drawn from packet rates the detector actually measured, sampled
+// once a second. Nothing here is synthesised: if the run is not producing
+// packets the line is flat at zero and the pill says idle, which is the honest
+// thing to show rather than a decorative wave.
+const TRAFFIC_POINTS = 60;
+const rates = [];
+let feedRows = [];
+let lastPackets = null;
+let packetsMovedAt = 0;
+
+// The run republishes its counters about once a second and this polls about
+// once a second, so two consecutive polls often read the same file and the
+// count looks stuck when it is not. Streaming is judged over a few seconds
+// rather than between two samples; a run that has genuinely stopped falls out
+// of the window and the pill goes idle on its own.
+const STREAM_GRACE_MS = 5000;
+
+function drawTraffic() {
+  const area = $("#trafficArea");
+  const line = $("#trafficLine");
+  if (!area || !line) return;
+  if (!rates.length) {
+    area.setAttribute("d", "");
+    line.setAttribute("d", "");
+    return;
+  }
+  const W = 976;
+  const H = 110;
+  const peak = Math.max(...rates, 1);
+  const step = W / Math.max(1, TRAFFIC_POINTS - 1);
+  // Newest sample on the right, history trailing off to the left. A part-filled
+  // window starts at the right edge rather than being stretched to fit, so the
+  // graph never implies more history than it has.
+  const offset = W - (rates.length - 1) * step;
+  const pts = rates.map((r, i) => {
+    const x = Math.max(0, offset + i * step);
+    const y = H - 6 - (r / peak) * (H - 16);
+    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+  });
+  const path = pts.map(([x, y], i) => `${i ? "L" : "M"}${x},${y}`).join(" ");
+  line.setAttribute("d", path);
+  const firstX = pts[0][0];
+  const lastX = pts[pts.length - 1][0];
+  area.setAttribute("d", `${path} L${lastX},${H} L${firstX},${H} Z`);
+}
+
+function renderFeed() {
+  const box = $("#feed");
+  if (!box) return;
+  box.replaceChildren();
+  if (!feedRows.length) {
+    box.append(el("div", "empty", "Waiting for the first detection."));
+    return;
+  }
+  for (const a of feedRows) {
+    const tuple = a.five_tuple || {};
+    const row = el("div", "feedrow" + (a._fresh ? " fresh" : ""));
+    const anchored = a.ledger_state === "committed";
+    row.append(
+      el("div", "t", shortTime(a.detected_at)),
+      el("div", "ip", tuple.src_ip || (a.entity || {}).value || "—"),
+      el("div", "ip", tuple.dst_ip || "enclave-collector"),
+      el("div", "cls", titleCase(a.threat_class)),
+      cell2(badge(anchored ? "committed" : "pending", anchored))
+    );
+    box.append(row);
+    a._fresh = false;
+  }
+}
+
+function cell2(child) {
+  const d = el("div");
+  d.append(child);
+  return d;
+}
+
+function noteTraffic(alert) {
+  alert._fresh = true;
+  feedRows.unshift(alert);
+  feedRows = feedRows.slice(0, 6);
+  renderFeed();
+}
+
+async function pollTraffic() {
+  try {
+    const h = await api("/api/health");
+    const pps = h.packets_per_s;
+    if (h.packets_in !== null && h.packets_in !== undefined && h.packets_in !== lastPackets) {
+      packetsMovedAt = Date.now();
+      lastPackets = h.packets_in;
+    }
+    const moving = packetsMovedAt > 0 && Date.now() - packetsMovedAt < STREAM_GRACE_MS;
+
+    if (pps !== null && pps !== undefined) {
+      rates.push(Math.max(0, pps));
+      while (rates.length > TRAFFIC_POINTS) rates.shift();
+      $("#pps").textContent = pps >= 1000 ? (pps / 1000).toFixed(1) + "k" : fmt(Math.round(pps));
+    } else {
+      $("#pps").textContent = "—";
+    }
+    drawTraffic();
+
+    const pill = $("#streamPill");
+    const scan = $("#scan");
+    if (moving) {
+      pill.className = "pill";
+      $("#streamState").textContent = "streaming";
+      scan.hidden = false;
+    } else {
+      pill.className = "pill idle";
+      $("#streamState").textContent = "idle";
+      scan.hidden = true;
+    }
+  } catch {
+    // A failed poll is not worth a visible error; the next one usually works.
+  }
 }
 
 /* -- attack console ------------------------------------------------------- */
@@ -771,6 +941,13 @@ function showWelcome() {
     console.error(e);
   }
   $("#runAttack").addEventListener("click", runAttack);
+  renderFeed();
+  pollTraffic();
+  setInterval(pollTraffic, 1000);
+  setInterval(() => {
+    $("#clock").textContent = clock.format(new Date());
+  }, 1000);
+  $("#clock").textContent = clock.format(new Date());
   showWelcome();
   connect();
 })();

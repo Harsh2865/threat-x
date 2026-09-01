@@ -8,10 +8,19 @@
 </head>
 <body>
 <header class="bar">
-  <div class="brand">Threat&#8209;X<span class="sub">unidirectional traffic monitor</span></div>
+  <div class="brand">
+    <div class="name">Threat&#8209;X<span class="mark" aria-hidden="true"></span></div>
+    <div class="sub">unidirectional traffic monitor</div>
+  </div>
   <div class="right">
-    <span class="chip" id="mode">capture: &mdash;</span>
-    <span class="chip" id="link"><i class="dot"></i>connecting</span>
+    <div class="hcard">
+      <div class="k">Tap vantage</div>
+      <div class="v" id="mode">&mdash;</div>
+    </div>
+    <div class="hcard down" id="link">
+      <div class="k"><span class="dot"></span><span id="linkState">connecting</span></div>
+      <div class="v" id="clock">&mdash;</div>
+    </div>
   </div>
 </header>
 
@@ -28,6 +37,35 @@
 <main>
   <section id="live" class="screen active">
     <div class="tiles" id="tiles"></div>
+    <div class="card">
+      <div class="livehead">
+        <div class="left">
+          <h2>Live traffic</h2>
+          <span class="pill idle" id="streamPill"><span class="dot"></span><span id="streamState">idle</span></span>
+        </div>
+        <div class="pps"><span id="pps">&mdash;</span> <span>pkt/s</span></div>
+      </div>
+      <div class="graph">
+        <svg id="traffic" viewBox="0 0 976 110" preserveAspectRatio="none" aria-label="packet rate over the last two minutes">
+          <defs>
+            <linearGradient id="trafficFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ff7a29" stop-opacity="0.35"/>
+              <stop offset="100%" stop-color="#ff7a29" stop-opacity="0.02"/>
+            </linearGradient>
+          </defs>
+          <path id="trafficArea" fill="url(#trafficFill)" d=""></path>
+          <path id="trafficLine" fill="none" stroke="#ff7a29" stroke-width="2" d=""></path>
+        </svg>
+        <div class="scan-overlay" id="scan" hidden></div>
+      </div>
+      <div class="feed">
+        <div class="feedrow head">
+          <div>Time (IST)</div><div>Source</div><div>Destination</div><div>Class</div><div>Ledger</div>
+        </div>
+        <div id="feed"></div>
+      </div>
+    </div>
+
     <div class="split">
       <div class="card">
         <h2>Alerts by class</h2>
@@ -121,7 +159,7 @@
   <section id="chain" class="screen">
     <div class="card">
       <h2>Evidence ledger</h2>
-      <button id="verifyChain">Verify whole chain</button>
+      <button id="verifyChain" class="primary">Verify whole chain</button>
       <div id="chainReport"></div>
       <div class="tablewrap">
         <table id="blockTable">

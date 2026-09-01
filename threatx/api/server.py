@@ -74,7 +74,7 @@ def create_app(
     genesis_path: Path | None = None,
     poll_s: float = 1.0,
 ) -> FastAPI:
-    store = AlertStore(alerts, incidents)
+    store = AlertStore(alerts, incidents, ledger_dir)
     store.load()
     hub = Hub()
 
@@ -99,7 +99,7 @@ def create_app(
                 added = store.load()
                 if added:
                     for alert in list(store.alerts)[before:]:
-                        hub.queue("alert", alert)
+                        hub.queue("alert", store.annotate(alert))
                     hub.queue("summary", store.summary())
                 await hub.flush()
             except Exception as exc:  # a poll failure must not kill the loop
@@ -127,6 +127,10 @@ def create_app(
             "latency_p99_ms": s.get("latency_p99_ms"),
             "latency_last_ms": s.get("latency_last_ms"),
             "latency_samples": s.get("latency_samples"),
+            "packets_in": s.get("packets_in"),
+            "packets_per_s": s.get("packets_per_s"),
+            "drop_pct": s.get("drop_pct"),
+            "alerts_anchored": len(store.anchored),
             "alerts_suppressed": s.get("alerts_suppressed"),
             "disabled_detectors": s.get("disabled_detectors", {}),
             "anomaly": s.get("anomaly", {}),
@@ -140,14 +144,15 @@ def create_app(
         since: str | None = None,
         limit: int = 200,
     ) -> list[dict]:
-        return store.query(threat_class, severity, entity, since, min(limit, 1000))
+        rows = store.query(threat_class, severity, entity, since, min(limit, 1000))
+        return [store.annotate(r) for r in rows]
 
     @app.get("/api/alerts/{alert_id}")
     def alert_detail(alert_id: str) -> dict:
         alert = store.by_id.get(alert_id)
         if alert is None:
             raise HTTPException(404, "no such alert")
-        return alert
+        return store.annotate(alert)
 
     @app.get("/api/alerts/{alert_id}/verify")
     def alert_verify(alert_id: str) -> dict:
