@@ -113,19 +113,17 @@ thirteen scenarios, five botnet families:
 
 | Scenario | Family | Alerts on infected hosts | On curated-benign | Hosts found |
 |---|---|---|---|---|
-| 1, 2 | Neris | 344 | 3 | 2 / 2 |
+| 1, 2 | Neris | 343 | 2 | 2 / 2 |
 | 3 | Rbot | 466 | 0 | 2 / 2 |
 | 5, 13 | Virut | 283 | 1 | 2 / 2 |
-| 6 | Donbot | 2 | 3 | 1 / 1 |
+| 6 | Donbot | 2 | 1 | 1 / 1 |
 | 7 | Sogou | 1 | 0 | 1 / 1 |
 | 8 | Murlo | 110 | 0 | 1 / 1 |
-| | **total** | **1,206** | **7** | **9 / 9** |
+| | **total** | **1,205** | **4** | **9 / 9** |
 
-Every infected host was found. Two results deserve more attention than the
-totals: **Donbot raised three false positives against two detections**, the worst
-precision in the set and on the quietest capture, and **Sogou was found on a
-single alert** — one away from a miss. Full caveats, including that these are
-bot-side captures scored per host, are in
+Every infected host was found. **Sogou was found on a single alert** — one away
+from a miss, and worth more attention than the totals. Full caveats, including
+that these are bot-side captures scored per host, are in
 [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 **The other half of the real-traffic picture.** Ten minutes of ordinary

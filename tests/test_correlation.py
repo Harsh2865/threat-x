@@ -183,6 +183,10 @@ def test_the_hourly_budget_caps_emissions():
     """
     detector = AnomalyDetector(THRESHOLDS)
     detector.budget_per_hour = 3
+    # The budget has two halves; this test is about the hourly one, so the
+    # volume half is given enough observed flows not to be the binding
+    # constraint.
+    detector.seen = 100_000
     admitted = [detector._within_budget(i * NS, 0.9) for i in range(40)]
     assert sum(admitted) == 3
 
@@ -190,6 +194,7 @@ def test_the_hourly_budget_caps_emissions():
 def test_the_budget_refills_in_the_next_hour():
     detector = AnomalyDetector(THRESHOLDS)
     detector.budget_per_hour = 2
+    detector.seen = 100_000
     first = [detector._within_budget(i * NS, 0.9) for i in range(6)]
     later = [detector._within_budget((7200 + i) * NS, 0.9) for i in range(6)]
     assert sum(first) == 2
@@ -201,6 +206,7 @@ def test_the_budget_is_a_cap_not_a_displacement():
     a weaker one would just be a second alert wearing the first one's budget."""
     detector = AnomalyDetector(THRESHOLDS)
     detector.budget_per_hour = 1
+    detector.seen = 100_000
     assert detector._within_budget(0, 0.10) is True
     assert detector._within_budget(NS, 0.99) is False
 
@@ -403,3 +409,33 @@ def test_suppression_collapses_a_spoofed_flood_to_one_entity():
         for i in range(5000)
     }
     assert entities == {"10.4.20.80"}
+
+
+def test_the_budget_also_scales_with_observed_volume():
+    """An hourly cap alone binds on a busy link and never on a quiet one, so the
+    tier emitted the raw percentile exactly where least was happening: five
+    unnamed leads against two real detections on CTU-13 scenario 6."""
+    detector = AnomalyDetector(THRESHOLDS)
+    detector.budget_per_hour = 100
+    detector.budget_per_10k_flows = 2.0
+
+    detector.seen = 5_000
+    admitted_quiet = sum(detector._within_budget(i * NS, 0.9) for i in range(20))
+
+    busy = AnomalyDetector(THRESHOLDS)
+    busy.budget_per_hour = 100
+    busy.budget_per_10k_flows = 2.0
+    busy.seen = 500_000
+    admitted_busy = sum(busy._within_budget(i * NS, 0.9) for i in range(20))
+
+    assert admitted_quiet < admitted_busy
+    assert admitted_quiet >= 1, "one lead is always allowed through"
+
+
+def test_the_hourly_cap_still_binds_on_a_busy_link():
+    """The volume budget is an additional constraint, not a replacement."""
+    detector = AnomalyDetector(THRESHOLDS)
+    detector.budget_per_hour = 3
+    detector.budget_per_10k_flows = 1000.0
+    detector.seen = 1_000_000
+    assert sum(detector._within_budget(i * NS, 0.9) for i in range(40)) == 3

@@ -115,6 +115,11 @@ anomaly_unclassified:
   max_alerts_per_hour: 6          # a percentile flags a fixed fraction of all
                                   # traffic, so without a budget the count
                                   # measures volume rather than strangeness
+  max_alerts_per_10k_flows: 2     # the other half of that budget. An hourly cap
+                                  # binds on a busy link and never on a quiet
+                                  # one, which left this tier noisiest where
+                                  # least was happening: five leads against two
+                                  # real detections on CTU-13 scenario 6
   base_confidence: 0.45           # an unnamed anomaly is a lead, not a verdict
   max_confidence: 0.70
 

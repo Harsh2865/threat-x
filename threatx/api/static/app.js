@@ -39,38 +39,70 @@ document.querySelectorAll(".tab").forEach((tab) => {
 
 function renderTiles(s) {
   const sev = s.by_severity || {};
+  const st = s.stats || {};
+  const ledger = st.ledger || {};
   const tiles = [
-    ["Alerts", fmt(s.alerts), `${fmt(s.entities)} distinct entities`],
-    ["Critical", fmt(sev.critical || 0), "highest severity band"],
-    ["High", fmt(sev.high || 0), ""],
-    ["Incidents", fmt(s.incidents), `${fmt(s.multi_stage_incidents)} multi-stage`],
-    ["Capture mode", titleCase(s.capture_mode), s.degraded ? "degraded vantage" : "full vantage"],
-    ["Suppressed", fmt((s.stats || {}).alerts_suppressed), "folded into repeats"],
-    ["p95 latency", ((s.stats || {}).latency_p95_ms ?? "—") + " ms", "detection to alert"],
+    ["Alerts", fmt(s.alerts), `${fmt(s.entities)} distinct entities`, ""],
+    ["Critical", fmt(sev.critical || 0), "highest severity band", sev.critical ? "critical" : ""],
+    ["High", fmt(sev.high || 0), "", sev.high ? "high" : ""],
+    [
+      "Incidents",
+      fmt(s.incidents),
+      `${fmt(s.multi_stage_incidents)} multi-stage`,
+      s.multi_stage_incidents ? "high" : "",
+    ],
+    [
+      "Capture mode",
+      titleCase(s.capture_mode),
+      s.degraded ? "degraded vantage" : "full vantage",
+      s.degraded ? "high" : "good",
+    ],
+    ["Suppressed", fmt(st.alerts_suppressed), "folded into repeats", ""],
+    ["p95 latency", (st.latency_p95_ms ?? "—") + " ms", "detection to alert", ""],
   ];
+  // Requirement (d) wants the measured rate on screen at all times, and the
+  // ledger height is what makes the chain visible without leaving this tab.
+  if (ledger.height !== undefined) {
+    tiles.push(["Ledger height", fmt(ledger.height), `${fmt(ledger.backlog)} pending`, "good"]);
+  }
+  if (st.implausible_verdicts) {
+    tiles.push([
+      "Vetoed",
+      fmt(st.implausible_verdicts),
+      "model verdicts the evidence could not support",
+      "",
+    ]);
+  }
   const box = $("#tiles");
   box.replaceChildren();
-  for (const [k, v, n] of tiles) {
-    const t = el("div", "tile");
+  for (const [k, v, n, cls] of tiles) {
+    const t = el("div", "tile" + (cls ? " " + cls : ""));
     t.append(el("div", "k", k), el("div", "v", String(v)), el("div", "n", n));
     box.append(t);
   }
 }
 
-function barChart(target, counts) {
+const SEVERITY_ORDER = ["critical", "high", "medium", "low"];
+
+function barChart(target, counts, bySeverity = false) {
   const node = $(target);
   node.replaceChildren();
-  const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+  let entries = Object.entries(counts || {});
   if (!entries.length) {
     node.append(el("div", "empty", "Nothing yet."));
     return;
   }
-  const max = Math.max(...entries.map((e) => e[1]));
+  // Severity reads in its own order, not by count: a reader looks for
+  // CRITICAL first and should not have to hunt for it.
+  entries = bySeverity
+    ? SEVERITY_ORDER.filter((k) => k in counts).map((k) => [k, counts[k]])
+    : entries.sort((a, b) => b[1] - a[1]);
+  const max = Math.max(...entries.map((e) => e[1]), 1);
   for (const [name, count] of entries) {
     const row = el("div", "bar");
     row.append(el("div", null, titleCase(name)));
     const track = el("div", "track");
-    const fill = el("div", "fill");
+    const fill = el("div", "fill" + (bySeverity ? " " + name : ""));
     fill.style.width = Math.max(2, (count / max) * 100) + "%";
     track.append(fill);
     row.append(track, el("div", "num", fmt(count)));
@@ -82,7 +114,7 @@ function applySummary(s) {
   summary = s;
   renderTiles(s);
   barChart("#classChart", s.by_class);
-  barChart("#sevChart", s.by_severity);
+  barChart("#sevChart", s.by_severity, true);
   $("#mode").textContent = "capture: " + titleCase(s.capture_mode);
   fillFilter("#fClass", s.by_class);
   fillFilter("#fSeverity", s.by_severity);
@@ -138,7 +170,11 @@ function renderAlerts(rows) {
       el("td", "mono", (a.detection_latency_ms ?? "—") + " ms"),
       cell(badge(anchored ? "anchored" : (a.provenance || {}).ledger_status || "pending", anchored))
     );
-    tr.addEventListener("click", () => showEvidence(a));
+    tr.addEventListener("click", () => {
+      body.querySelectorAll("tr.selected").forEach((n) => n.classList.remove("selected"));
+      tr.classList.add("selected");
+      showEvidence(a);
+    });
     body.append(tr);
   }
 }
@@ -183,9 +219,11 @@ function showEvidence(a) {
     wrap.append(row);
     const bar = el("div", "evbar");
     const fill = el("span");
-    const frac = Math.abs(e.contribution || 0) / max;
+    const contribution = e.contribution || 0;
+    const frac = Math.abs(contribution) / max;
     fill.style.width = Math.max(2, frac * 50) + "%";
-    fill.style.left = (e.contribution || 0) >= 0 ? "50%" : Math.max(0, 50 - frac * 50) + "%";
+    fill.style.left = contribution >= 0 ? "50%" : Math.max(0, 50 - frac * 50) + "%";
+    if (contribution < 0) fill.classList.add("negative");
     bar.append(fill);
     wrap.append(bar);
     if (e.note) wrap.append(el("div", "note", e.note));
@@ -243,9 +281,11 @@ function incidentCard(i) {
   head.append(pill(i.severity || "low"), el("span", "mono", "  " + i.entity));
   node.append(head);
   const stage = el("div", "stage");
-  (i.stages || []).forEach((s, idx) => {
+  const stages = i.stages || [];
+  stages.forEach((s, idx) => {
     if (idx) stage.append(el("span", "arrow", "→"));
-    stage.append(el("span", "step", s));
+    const step = el("span", "step" + (idx === stages.length - 1 && stages.length > 1 ? " terminal" : ""), s);
+    stage.append(step);
   });
   node.append(stage);
   node.append(el("div", "summary", i.summary || ""));

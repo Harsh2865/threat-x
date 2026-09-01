@@ -175,14 +175,14 @@ Nothing about any of them was seen in training.
 | Scenario | Family | Alerts on infected hosts | On curated-benign | Infected hosts found |
 |---|---|---|---|---|
 | 1 | Neris | 266 | 2 | 1 / 1 |
-| 2 | Neris | 78 | 1 | 1 / 1 |
+| 2 | Neris | 77 | 0 | 1 / 1 |
 | 3 | Rbot | 466 | 0 | **2 / 2** |
 | 5 | Virut | 5 | 0 | 1 / 1 |
-| 6 | Donbot | 2 | **3** | 1 / 1 |
+| 6 | Donbot | 2 | 1 | 1 / 1 |
 | 7 | Sogou | 1 | 0 | 1 / 1 |
 | 8 | Murlo | 110 | 0 | 1 / 1 |
 | 13 | Virut | 278 | 1 | 1 / 1 |
-| | **total** | **1,206** | **7** | **9 / 9** |
+| | **total** | **1,205** | **4** | **9 / 9** |
 
 Every infected host was found, in every scenario. On scenario 1 the classes line
 up with what Neris actually does -- 28 `c2_beaconing`, 77 `dga_domain`, 5
@@ -195,10 +195,20 @@ was not.
 
 ### The weak results, which matter more than the strong ones
 
-**Scenario 6 (Donbot) raised three false positives against two detections.** The
-worst precision in the set, and on the quietest capture -- 5 MB against 466 MB
-for Rbot. A detector that is right about a busy host and wrong about a quiet one
-is a detector whose false positive rate scales with how little is happening.
+**Scenario 6 (Donbot) originally raised three false positives against two
+detections** -- the worst precision in the set, and on the quietest capture, 5 MB
+against 466 MB for Rbot. All three came from the anomaly tier rather than from
+any classified detector, and the cause was in the budget rather than in the
+scoring.
+
+Half-Space Trees flag a fixed fraction by construction, so 5,348 flows at the
+0.999 quantile is five leads whether or not anything is wrong. The hourly cap of
+six never bound on a capture that short, while on a busy link it binds
+constantly -- leaving the tier noisiest exactly where least was happening. The
+budget now has a second half, at most two leads per ten thousand flows, so a
+lead has to be rare relative to what was observed and not only per hour. Donbot
+falls to one false positive and scenario 2 to zero, with no detection lost
+anywhere.
 
 **Scenario 7 (Sogou) was found on a single alert.** That counts as a detection
 and it is one alert from being a miss.

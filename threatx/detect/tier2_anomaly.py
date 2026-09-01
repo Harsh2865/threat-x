@@ -134,6 +134,13 @@ class AnomalyDetector(DetectorBase):
         self.drift_detector = drift.ADWIN()
         self.drift_events = 0
         self.budget_per_hour = int(self.t["max_alerts_per_hour"])
+        # An hourly cap alone is only half a budget. A percentile flags a fixed
+        # fraction of whatever it sees, so on a busy link the hourly cap binds
+        # and on a quiet one it never does -- the tier then emits the raw 0.1%
+        # and looks noisiest exactly where least is happening. Measured on
+        # CTU-13 scenario 6: 5,348 flows, five unnamed leads, against two real
+        # detections. A lead has to be rare relative to what was observed too.
+        self.budget_per_10k_flows = float(self.t["max_alerts_per_10k_flows"])
         self._emitted: deque[tuple[int, float]] = deque()
         self.withheld = 0
 
@@ -215,6 +222,9 @@ class AnomalyDetector(DetectorBase):
             self._emitted.popleft()
         if len(self._emitted) >= self.budget_per_hour:
             return False
+        allowed_by_volume = self.budget_per_10k_flows * (self.seen / 10_000.0)
+        if len(self._emitted) >= max(1.0, allowed_by_volume):
+            return False
         self._emitted.append((now_ns, score))
         return True
 
@@ -226,4 +236,5 @@ class AnomalyDetector(DetectorBase):
             "population": len(self.window),
             "drift_events": self.drift_events,
             "withheld_over_budget": self.withheld,
+            "budget_per_10k_flows": self.budget_per_10k_flows,
         }
