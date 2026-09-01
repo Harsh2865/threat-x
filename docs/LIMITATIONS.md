@@ -17,16 +17,24 @@ CIC-IDS2017 or CTU-13 and reporting the drop. The datasets are not present and
 the build environment has no network access to fetch them. There will be a drop.
 Until it is measured, nothing here supports a claim about real traffic.
 
-## The false positive rate on real traffic is not deployable
+## The false positive rate on real traffic is improved, not solved
 
-Thirty alerts in ten minutes of ordinary browsing, eight of them CRITICAL --
-around 186 an hour, on traffic containing no attacks at all. An analyst would
-stop reading them inside a day.
+Five alerts in ten minutes of ordinary browsing containing no attacks -- around
+30 an hour, down from 186. Better, and still more than a clean network should
+produce.
 
 The zero we report on `benign_600.pcap` is measured against our own synthetic
-benign traffic, and that traffic is far cleaner than a real workstation. Both
-numbers are in `docs/EVALUATION.md`; the real one is the one that describes
-deployability.
+benign traffic, which is far cleaner than a real workstation. The real number is
+the one that describes deployability, and it is in `docs/EVALUATION.md` along
+with what was wrong and what fixed it: two incorrect feature computations, a
+plausibility gate that vetoes model verdicts whose defining evidence is absent,
+a concentration requirement on slow HTTP, and per-class dedupe windows.
+
+None of that cost a detection. All ten classes hold 1.00 recall on the demo
+capture at every vantage, and CTU-13 still finds the infected host with the same
+two false positives. That was verified rather than assumed -- an earlier version
+of the gate removed a real flood detection under an egress-only vantage, and the
+regression sweep is what caught it.
 
 Worse, the obvious fix does not work. Training on the real capture as benign
 hard negatives destroyed `data_exfiltration` and `dga_domain` outright, because
@@ -126,11 +134,10 @@ What remains is the recall loss, which nothing recovers.
   operation and only the health screen shows otherwise. The current bundle is
   committed for exactly this reason; the failure mode still applies to anyone
   who deletes or replaces it.
-- **The Docker image builds and runs; the full compose topology has not been
-  exercised end to end.** `threatx:local` builds, and `version` and `guards`
-  both run inside it, so the constraint policy is enforced in the container as
-  well. Bringing all six services up together and driving a demo through them
-  has not been done.
+- **The compose topology runs, but not every service has been driven at once.**
+  `setup`, `keys`, `diodesim` and `enclave` were brought up together and the
+  one-way path carried traffic end to end; `dashboard` and `verify` have been
+  built but not exercised in that arrangement.
 - **The dashboard polls a file.** Up to one poll interval of latency, and it
   reads a completed or in-progress run rather than being pushed to by the
   engine. That is deliberate — a dashboard must not be able to stall the

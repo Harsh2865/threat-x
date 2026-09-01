@@ -34,6 +34,7 @@ from threatx.contracts.enums import (
     LedgerStatus,
     ThreatClass,
 )
+from threatx.detect import plausibility
 from threatx.detect.beacon import BeaconDetector
 from threatx.detect.beacon import mode_confidence_cap as beacon_cap
 from threatx.detect.dns_abuse import DgaDetector, DnsTunnelDetector
@@ -96,6 +97,7 @@ def alert_entity(threat_class: ThreatClass, row: FeatureRow) -> str:
 class EngineStats:
     alerts_emitted: int = 0
     alerts_suppressed: int = 0
+    implausible: int = 0
     escalations: int = 0
     rules_fired: int = 0
     latency_ms: list[int] = field(default_factory=list)
@@ -114,6 +116,7 @@ class EngineStats:
         return {
             "alerts_emitted": self.alerts_emitted,
             "alerts_suppressed": self.alerts_suppressed,
+            "implausible_verdicts": self.implausible,
             "escalations": self.escalations,
             "rules_fired": self.rules_fired,
             "latency_p50_ms": self.percentile(50),
@@ -299,6 +302,10 @@ class DetectionEngine:
                 threat_class = ThreatClass(self.tier1.classes[index])
             except ValueError:
                 continue
+            verdict = plausibility.check(threat_class, row, self.thresholds)
+            if not verdict.ok:
+                self.stats.implausible += 1
+                continue
             hit = RuleHit(
                 threat_class=threat_class,
                 entity_type="host",
@@ -346,7 +353,10 @@ class DetectionEngine:
             degraded=self.degraded,
         )
         key = (hit.entity, hit.threat_class.value, self.config.capture.mode.value)
-        emit, repeat = self.suppressor.admit(key, now_ns, score)
+        per_class = self.config.fusion.dedupe_window_by_class_s.get(hit.threat_class.value)
+        emit, repeat = self.suppressor.admit(
+            key, now_ns, score, int(per_class * NS) if per_class else None
+        )
         if not emit:
             self.stats.alerts_suppressed += 1
             return None

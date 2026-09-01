@@ -38,15 +38,25 @@ class Suppressor:
         self.escalations = 0
 
     def admit(
-        self, key: tuple[str, str, str], now_ns: int, severity_score: float
+        self,
+        key: tuple[str, str, str],
+        now_ns: int,
+        severity_score: float,
+        window_ns: int | None = None,
     ) -> tuple[bool, int]:
         """Return (emit, repeat_count).
 
         ``repeat_count`` counts how many times this entity and class have fired
         in the current window, including the alert being admitted.
+
+        ``window_ns`` overrides the default for classes that describe a
+        sustained activity rather than a moment. A transfer that runs for ten
+        minutes is one event; at the default window it reported itself six
+        times on a real capture.
         """
+        window = self.window_ns if window_ns is None else window_ns
         entry = self._seen.get(key)
-        if entry is not None and now_ns - entry.first_ns <= self.window_ns:
+        if entry is not None and now_ns - entry.first_ns <= window:
             entry.count += 1
             entry.last_ns = now_ns
             self._seen.move_to_end(key)

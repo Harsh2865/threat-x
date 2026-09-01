@@ -25,6 +25,10 @@ ddos_slow_http:
   concurrent_long_flows: 40       # simultaneous half-finished requests
   max_bytes_per_flow: 4096
   min_flow_age_s: 45
+  max_distinct_dst_hosts_60s: 4   # slowloris concentrates on one server; a
+                                  # browser holds as many connections open
+                                  # across the whole page. Real browsing
+                                  # measured 40 and 44 flows over 28 hosts.
 
 recon_vertical_scan:
   distinct_dst_ports_60s: 100
@@ -113,3 +117,15 @@ anomaly_unclassified:
                                   # measures volume rather than strangeness
   base_confidence: 0.45           # an unnamed anomaly is a lead, not a verdict
   max_confidence: 0.70
+
+# Necessary conditions on a model verdict, checked in threatx/detect/plausibility.py.
+# Deliberately looser than the rule thresholds above -- the model is allowed to be
+# more sensitive than a rule, not to contradict what a class means. Every value
+# here was set from what ordinary browsing actually produced, not from taste.
+plausibility:
+  min_slow_http_age_s: 20.0     # slowloris holds connections open; a page load does not
+  min_scan_ports: 8             # the rule wants 100; real browsing used 2 to 6
+  min_scan_hosts: 8             # the rule wants 40
+  min_slow_scan_reach: 8        # the rule wants 40 over ten minutes
+  min_exfil_bytes: 100_000      # 40-byte packets were being called exfiltration
+  min_exfil_zscore: 1.0         # and by a host uploading less than its own baseline

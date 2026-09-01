@@ -139,6 +139,17 @@ class DetectConfig(_Strict):
 
 class FusionConfig(_Strict):
     dedupe_window_s: int = 60
+    #: Classes describing a sustained activity rather than a moment. A transfer
+    #: or a beacon that runs for ten minutes is one event, and at the default
+    #: window each reported itself repeatedly on a real capture.
+    dedupe_window_by_class_s: dict[str, int] = Field(
+        default_factory=lambda: {
+            "data_exfiltration": 600,
+            "c2_beaconing": 600,
+            "encrypted_c2": 600,
+            "ddos_slow_http": 300,
+        }
+    )
     incident_window_s: int = 3600
     escalation_delta: float = 0.15
     severity: SeverityConfig = Field(default_factory=SeverityConfig)

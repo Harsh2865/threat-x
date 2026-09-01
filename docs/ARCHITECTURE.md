@@ -27,6 +27,21 @@ enclave never reads from it.
 receives on the first, and the dashboard and ledger sit on `soc` alone.
 `production` is marked `internal`, so Docker gives it no route out at all.
 
+Verified rather than asserted. A container attached to each network, asked to
+reach 8.8.8.8:
+
+```
+production   ping: sendto: Network unreachable
+soc          1 packets transmitted, 0 received
+```
+
+The two failures are not the same failure. On `soc` the packet was sent and
+nothing came back. On `production` the kernel had no route to try, which is the
+property the argument rests on: an enclave there cannot call home because there
+is nowhere to send to. `EgressGuard` enforces the same rule inside the process,
+so the constraint holds twice over -- and `guards` runs inside the image, so the
+policy is enforced in the container as well.
+
 ## Capture modes and fidelity
 
 A passive vantage is not one thing. The system carries what it can see as data,

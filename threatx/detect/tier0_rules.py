@@ -316,6 +316,12 @@ class SourceRules(DetectorBase):
             sf.concurrent_long_flows >= sh["concurrent_long_flows"]
             and bytes_per_flow <= sh["max_bytes_per_flow"]
             and flow_age_s >= sh["min_flow_age_s"]
+            # Concentration is what separates the attack from a browser. A
+            # slowloris holds its connections against one server; a browser
+            # holds just as many, spread across everything on the page. Without
+            # this the rule fires on ordinary browsing -- measured at 40 and 44
+            # concurrent flows across 28 destinations on a real capture.
+            and sf.distinct_dst_hosts_60s <= sh["max_distinct_dst_hosts_60s"]
         ):
             hits.append(
                 RuleHit(

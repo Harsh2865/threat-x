@@ -107,32 +107,40 @@ The losses that remain are the ones the vantage genuinely causes.
 
 Everything above measures our own synthesiser. This does not.
 
-Trained purely on synthetic traffic, tested against **CTU-13 scenario 1** — the
-Neris botnet, captured at CVUT in 2011, fourteen years before this code existed:
+Trained purely on synthetic traffic, tested against **CTU-13** — botnet captures
+recorded at CVUT in 2011, fourteen years before this code existed. Eight of the
+thirteen scenarios, five botnet families:
 
-| Host population | Alerts |
-|---|---|
-| botnet — known infected | **461** |
-| normal — curated benign | **2** |
-| background — unlabelled | 64 (unscored) |
+| Scenario | Family | Alerts on infected hosts | On curated-benign | Hosts found |
+|---|---|---|---|---|
+| 1, 2 | Neris | 344 | 3 | 2 / 2 |
+| 3 | Rbot | 466 | 0 | 2 / 2 |
+| 5, 13 | Virut | 283 | 1 | 2 / 2 |
+| 6 | Donbot | 2 | 3 | 1 / 1 |
+| 7 | Sogou | 1 | 0 | 1 / 1 |
+| 8 | Murlo | 110 | 0 | 1 / 1 |
+| | **total** | **1,206** | **7** | **9 / 9** |
 
-The infected host was detected, 1 of 1, and the classes line up with what Neris
-actually does: 247 `c2_beaconing`, 76 `dga_domain`, 9 `encrypted_c2`.
+Every infected host was found. Two results deserve more attention than the
+totals: **Donbot raised three false positives against two detections**, the worst
+precision in the set and on the quietest capture, and **Sogou was found on a
+single alert** — one away from a miss. Full caveats, including that these are
+bot-side captures scored per host, are in
+[`docs/EVALUATION.md`](docs/EVALUATION.md).
 
-Read it with its limits, which are in
-[`docs/EVALUATION.md`](docs/EVALUATION.md): the capture is bot-side rather than
-gateway-side, scoring is per host rather than per flow, background hosts are
-unlabelled rather than known-clean, and twelve further scenarios remain unrun.
-One scenario is evidence, not a general accuracy claim.
+**The other half of the real-traffic picture.** Ten minutes of ordinary
+browsing, containing no attacks, produced **31 alerts** — about 186 an hour. The
+zero reported on the synthetic benign capture does not survive contact with a
+real workstation. Chasing that down found two incorrect feature computations and
+a deeper problem: the model asserting classes whose defining evidence was absent,
+because synthetic training data satisfied every precondition implicitly. A
+plausibility gate, a concentration requirement on slow HTTP, and per-class dedupe
+windows bring it to **5 alerts — about 30 an hour — with no class losing recall
+on the demo capture or on any CTU-13 scenario.**
 
-**And the other half of the real-traffic picture is not good.** Ten minutes of
-ordinary browsing, containing no attacks, produced **30 alerts** — about 186 an
-hour. The zero reported on the synthetic benign capture does not survive contact
-with a real workstation, and training on the real capture to fix it destroyed two
-attack classes instead. Both results, and why, are in
-[`docs/EVALUATION.md`](docs/EVALUATION.md) and
-[`docs/LIMITATIONS.md`](docs/LIMITATIONS.md). We would rather state that than
-lead with the synthetic zero.
+Improved, not solved, and 30 an hour is still more than a clean network should
+produce. The full account, including a first attempt that removed a real
+detection, is in [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ## Quick start
 

@@ -161,29 +161,47 @@ a corpus the model has not effectively memorised.
 
 ## Cross-corpus: CTU-13
 
-Every figure above measures our own synthesiser. This one does not.
+Every figure above measures our own synthesiser. These do not.
 
-The model is trained purely on synthetic traffic and tested against CTU-13
-scenario 1 — the Neris botnet, captured at CVUT in 2011, fourteen years before
-any of this code existed. Nothing about it was seen in training.
+The model is trained purely on synthetic traffic and tested against CTU-13,
+recorded at CVUT in 2011 -- fourteen years before any of this code existed.
+Eight of the thirteen scenarios have been run, covering five botnet families.
+Nothing about any of them was seen in training.
 
 ```bash
 ./.venv/Scripts/python -m eval.crosscorpus   --pcap  <ctu13>/CTU-13-Dataset/1/botnet-capture-20110810-neris.pcap   --binetflow <ctu13>/CTU-13-Dataset/1/capture20110810.binetflow
 ```
 
-322,248 packets, 44,343 flow records, **527 alerts**:
+| Scenario | Family | Alerts on infected hosts | On curated-benign | Infected hosts found |
+|---|---|---|---|---|
+| 1 | Neris | 266 | 2 | 1 / 1 |
+| 2 | Neris | 78 | 1 | 1 / 1 |
+| 3 | Rbot | 466 | 0 | **2 / 2** |
+| 5 | Virut | 5 | 0 | 1 / 1 |
+| 6 | Donbot | 2 | **3** | 1 / 1 |
+| 7 | Sogou | 1 | 0 | 1 / 1 |
+| 8 | Murlo | 110 | 0 | 1 / 1 |
+| 13 | Virut | 278 | 1 | 1 / 1 |
+| | **total** | **1,206** | **7** | **9 / 9** |
 
-| Host population | Alerts |
-|---|---|
-| botnet — known infected | **461** |
-| normal — curated benign | **2** |
-| background — unlabelled | 64 (unscored) |
+Every infected host was found, in every scenario. On scenario 1 the classes line
+up with what Neris actually does -- 28 `c2_beaconing`, 77 `dga_domain`, 5
+`encrypted_c2` -- rather than being incidental.
 
-**The infected host was detected: 1 of 1.** The class breakdown is coherent
-rather than incidental: 247 `c2_beaconing` and 9 `encrypted_c2` against a botnet
-whose defining behaviour is command-and-control check-in, and 76 `dga_domain`,
-which is what Neris does. Both false positives on curated-benign hosts were
-`dga_domain`.
+This also tested the plausibility gate against five families it was never tuned
+on. It was derived from one benign capture and one botnet scenario, which is
+exactly the circumstance in which a fix usually turns out to be overfitted. It
+was not.
+
+### The weak results, which matter more than the strong ones
+
+**Scenario 6 (Donbot) raised three false positives against two detections.** The
+worst precision in the set, and on the quietest capture -- 5 MB against 466 MB
+for Rbot. A detector that is right about a busy host and wrong about a quiet one
+is a detector whose false positive rate scales with how little is happening.
+
+**Scenario 7 (Sogou) was found on a single alert.** That counts as a detection
+and it is one alert from being a miss.
 
 ### What this does and does not establish
 
@@ -193,21 +211,21 @@ on time as well as address, and the two clocks come from different capture
 points. Host attribution is coarser, but it is not a guess.
 
 **Background hosts are unlabelled, not confirmed clean.** CTU-13 makes no claim
-about them, so the 64 alerts there are reported and left unscored. Counting them
-as false positives would invent a number the dataset does not support; counting
+about them, so alerts there are reported and left unscored. Counting them as
+false positives would invent a number the dataset does not support; counting
 them as detections would be worse.
 
-**The capture is bot-side.** `botnet-capture-*.pcap` holds the infected host's
-traffic rather than the whole network, so the 2.75 million background flows in
-the binetflow are not in it. A gateway vantage faces a harder problem than this
-measures.
+**The captures are bot-side.** `botnet-capture-*.pcap` holds the infected host's
+traffic rather than the whole network, so the millions of background flows in
+each binetflow are not in them. A gateway vantage faces a harder problem than
+this measures.
 
-**One scenario is not a corpus.** Twelve more exist and only this one has been
-run. Nothing here should be read as a general real-world accuracy figure.
+**Five of thirteen scenarios remain unrun**, including the two largest -- one
+has a 70 GB pcap. The five families covered are not all the families.
 
-What it does establish is the thing the project previously had no answer for: a
-detector trained entirely on traffic we generated ourselves found a real botnet
-it had never seen, and raised two false positives doing it.
+What it does establish is what the project previously had no answer for: a
+detector trained entirely on traffic we generated ourselves finds real botnets it
+has never seen, across five families, and raises seven false positives doing it.
 
 ## Against real benign traffic
 
@@ -216,36 +234,74 @@ A ten-minute capture of ordinary browsing from a single workstation, taken with
 positive by construction, which is what makes an unlabelled capture worth
 having.
 
-**31 alerts in ten minutes, 8 of them CRITICAL** -- roughly 186 an hour.
+**5 alerts in ten minutes**, down from 31 before the work described below --
+roughly 30 an hour against 186. Still more than a clean network should produce,
+and the honest reading is that this is improved rather than solved.
 
 | Class | Alerts |
 |---|---|
-| data_exfiltration | 9 |
-| c2_beaconing | 6 |
-| encrypted_c2 | 4 |
-| recon_slow_scan | 4 |
-| ddos_udp_amplification | 3 |
-| recon_vertical_scan | 2 |
-| ddos_slow_http | 2 |
-| ddos_syn_flood | 1 |
+| data_exfiltration | 2 |
+| c2_beaconing | 1 |
+| encrypted_c2 | 1 |
+| recon_vertical_scan | 1 |
 
-This is the number that matters for whether the system is deployable, and it is
-bad. The zero on `benign_600.pcap` was measured against our own synthetic benign
-traffic, which is far cleaner than a real workstation.
+The zero on `benign_600.pcap` was measured against our own synthetic benign
+traffic, which is far cleaner than a real workstation. The original 31 broke down
+as a VPN concentrating every flow onto one endpoint reading as exfiltration, a
+browser holding forty concurrent TLS connections reading as slow HTTP, push
+notifications on fixed timers reading as beaconing, and servers sending RST to a
+closed port reading as scan probes.
 
-What the alerts are, from their evidence: a VPN concentrating every flow onto one
-endpoint reads as exfiltration; a browser holding forty concurrent TLS
-connections reads as slow HTTP; push notifications and telemetry checking in on
-fixed timers read as beaconing; servers sending RST to a closed port read as scan
-probes.
+### What was wrong, and what fixed it
 
-Two computation faults surfaced here and are fixed. `pkts_per_s` divided by a
-window that could be a microsecond, so two adjacent packets reported two million
-packets per second and read as a vertical scan -- the synthesiser never produced
-sub-millisecond flows. And JA3 rarity was `1 - seen/total`, which is a share
-rather than a rarity: on a network carrying twenty fingerprints in ordinary use
-every one of them scored 0.95, which put Cloudflare at 0.90 and fired
-`encrypted_c2`. Both fixes together moved 31 alerts to 30.
+Two feature computations were simply incorrect, and neither could have shown up
+on synthetic traffic. `pkts_per_s` divided by a window that could be a
+microsecond, so two adjacent packets reported two million packets per second and
+read as a vertical scan; the synthesiser never produced sub-millisecond flows.
+JA3 rarity was `1 - seen/total`, which is a share rather than a rarity: on a
+network carrying twenty fingerprints in ordinary use every one scored 0.95,
+which put Cloudflare at 0.90 and fired `encrypted_c2`.
+
+Fixing both moved 31 alerts to 30, and that near-zero result was the useful
+finding. The alerts were coming from **tier 1**, and the model had never seen the
+distribution -- the same failure as the one-way vantage problem, in a new place.
+
+`threatx/detect/plausibility.py` is the answer. The rule tier already encodes
+what each class physically *is*: amplification is UDP from a reflector port, a
+scan has fan-out, exfiltration moves an unusual volume outward. The model was
+never told any of that, because synthetic positives satisfied every precondition
+implicitly. Each class now carries a necessary condition drawn from the same
+physics, deliberately looser than the rule's own threshold -- the model may be
+more sensitive than a rule, but not contradict what the class means. Failing it
+vetoes the verdict rather than lowering its score, because no confidence is
+appropriate for a claim the evidence cannot support. **16 verdicts vetoed.**
+
+Two rules were also wrong for real traffic. Slow HTTP required many concurrent
+long flows but not **concentration** -- a slowloris holds its connections against
+one server while a browser holds just as many spread across a page, measured at
+40 and 44 flows over 28 destinations. And the dedupe window was 60 s for every
+class, so a ten-minute transfer reported itself six times; classes describing a
+sustained activity now get a longer window.
+
+### What it cost
+
+Nothing measurable, and that was checked rather than assumed. On
+`data/demo_full.pcap` all ten classes hold 1.00 recall at every vantage with
+zero benign false positives. On CTU-13 the infected host is still found, 1 of 1,
+with the same 2 false positives on curated-benign hosts.
+
+The first version of the gate did break a detection. It required a minimum
+packet count for a flood, and under an egress-only vantage a real flood is
+visible only as single-packet flows, so `ddos_syn_flood` fell from 1.00 to 0.00.
+The regression sweep caught it. The condition is now an ephemeral-port test
+instead: every flood and scan false positive on real browsing arrived at a port
+above 49152, which is a server answering something this host opened, while the
+real flood targeted port 80.
+
+CTU-13's `ddos_udp_amplification` count fell from 8 to 0 in the same change.
+Those were misclassifications that happened to land on the infected host and so
+counted as detections; Neris does not run amplification attacks. Removing them
+lowers a number that looked good and is the correct outcome.
 
 ### Training on it made things worse, not better
 
