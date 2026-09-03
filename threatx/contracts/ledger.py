@@ -71,7 +71,7 @@ class IoCCommitment(_Strict):
     """
 
     commitment: str
-    kind: Literal["ipv4", "ipv6", "domain", "ja3", "ja4"]
+    kind: Literal["ipv4", "ipv6", "domain", "ja3"]
     threat_class: ThreatClass
     first_seen_hour: datetime
     last_seen_hour: datetime

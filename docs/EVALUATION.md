@@ -382,7 +382,8 @@ problem, and it is not solved.
 **Fixing the real-traffic false positive rate.** 30 an hour would exhaust an
 analyst. Nothing here is close to deployable on that number.
 
-**The remaining twelve CTU-13 scenarios.** Only scenario 1 has been run.
+**The remaining two CTU-13 scenarios.** Eleven of the thirteen have been run
+and are tabled above; scenarios 10 and 11 have not.
 
 **FP per hour on a clean production hour.** The benign figure above is a
 synthetic ten-minute capture, not a real network hour.

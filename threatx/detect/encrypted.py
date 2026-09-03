@@ -71,10 +71,16 @@ class EncryptedC2Detector(DetectorBase):
         if not row.ja3:
             return None
 
-        rarity = row.get("tls_ja3_rarity")
-        has_grease = row.get("tls_has_grease")
-        cipher_count = row.get("tls_cipher_count")
-        has_sni = row.get("tls_has_sni")
+        # A ClientHello is the same structure whichever transport carried it, so
+        # the fingerprint half works on QUIC exactly as it does on TCP. Only the
+        # feature prefix differs. Reading `tls_` unconditionally is how a client
+        # speaking HTTP/3 used to walk past this detector: the fingerprint was
+        # extracted, and then every threshold below compared it against nothing.
+        proto = "quic" if row.available("quic_ja3_rarity") else "tls"
+        rarity = row.get(f"{proto}_ja3_rarity")
+        has_grease = row.get(f"{proto}_has_grease")
+        cipher_count = row.get(f"{proto}_cipher_count")
+        has_sni = row.get(f"{proto}_has_sni")
         saw_hello = bool(row.ja3)
 
         ratio, variability, exchanges = splt_shape(rec)
@@ -125,7 +131,7 @@ class EncryptedC2Detector(DetectorBase):
         if saw_hello:
             evidence.append(
                 Evidence(
-                    feature="tls_ja3_rarity",
+                    feature=f"{proto}_ja3_rarity",
                     value=round(rarity, 4),
                     baseline=self.t["min_ja3_rarity"],
                     unit="ratio",
@@ -135,7 +141,7 @@ class EncryptedC2Detector(DetectorBase):
             )
             evidence.append(
                 Evidence(
-                    feature="tls_has_grease",
+                    feature=f"{proto}_has_grease",
                     value=float(has_grease),
                     baseline=1.0,
                     unit="bool",
@@ -146,7 +152,7 @@ class EncryptedC2Detector(DetectorBase):
         if not has_sni and saw_hello:
             evidence.append(
                 Evidence(
-                    feature="tls_has_sni",
+                    feature=f"{proto}_has_sni",
                     value=0.0,
                     baseline=1.0,
                     unit="bool",

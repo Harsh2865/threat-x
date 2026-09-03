@@ -33,8 +33,7 @@
         "ipv4",
         "ipv6",
         "domain",
-        "ja3",
-        "ja4"
+        "ja3"
       ],
       "title": "Kind",
       "type": "string"

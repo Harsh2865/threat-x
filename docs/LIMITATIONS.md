@@ -136,6 +136,48 @@ from a different host has an advantage a deployed model would not.
   hour. On the demo capture it withheld 324 candidates. Those are not examined;
   the count is reported so the omission is visible.
 
+## Where the brief's protocol list is only partly covered
+
+**QUIC is read, with two edges.** `threatx/features/plane_c/quic.py` strips the
+header protection and AEAD from a client Initial using keys derived from the salt
+published in RFC 9001 s5.2 -- which every router and passive tap on the path can
+do, and which is why this is observation rather than the decryption constraint
+(b) forbids. Nothing touches a 1-RTT packet, where the keys come from a handshake
+we deliberately never complete. The edges: only QUIC v1 is handled, because v2
+(RFC 9369) changes both the salt and the labels and guessing at them would
+produce a confidently wrong fingerprint; and a ClientHello spanning more than one
+Initial datagram is not reassembled across datagrams, so a client offering a
+large post-quantum key share is seen as a QUIC flow with no fingerprint rather
+than as one with a wrong fingerprint. Both are counted in
+`QuicTracker.unsupported` rather than passed off as an absence of QUIC.
+
+**No JA3S.** The brief asks for "JA3/JA3S or JA4"; this implements JA3, over both
+TCP and QUIC. JA3S fingerprints the *ServerHello*, and the deployment this is
+built for frequently cannot see one: under `egress_only` -- a tap that copies the
+outbound side only -- the server's half of the handshake never crosses the
+boundary at all. A feature present on one capture mode out of three is one the
+model has to be taught to distrust, and the vantage work in `docs/EVALUATION.md`
+is a long demonstration of what happens when it is not.
+
+**No JA4, deliberately.** Not a gap in fingerprinting:
+`ClientHello.sorted_fingerprint()` is an order-independent hash that survives the
+extension shuffling JA3 does not, which is the problem JA4 exists to solve. It is
+named for what it is rather than claimed as JA4, whose extended variants carry
+their own licence terms. Nothing publishes a `ja4` indicator kind either -- a
+kind the pipeline can never emit would invite a peer enclave to share
+commitments this one could never corroborate.
+
+**No NetFlow/IPFIX/sFlow collector.** The brief's background names exported flow
+records among the things a monitoring enclave may be given. What exists here is
+the *fidelity* they imply, not the transport: `Fidelity.FLOW_RECORD` models what
+a flow-record feed leaves a detector holding, detectors declare a `min_fidelity`
+and stand down rather than run on input that cannot support them, and the
+capture-mode sweep measures what that costs. What is absent is the socket and the
+template decoder. `IngestConfig.source` used to advertise `ipfix` and `sflow`
+among its accepted values, which was worse than not having them -- a config
+naming one loaded cleanly and then did nothing, because nothing reads the field
+-- and is now constrained to the sources that exist.
+
 ## What a one-way vantage costs
 
 Measured, in `docs/EVALUATION.md`. Summary: `ingress_only` loses beaconing,

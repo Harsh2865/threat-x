@@ -20,6 +20,7 @@ from threatx.features.plane_a import FLOW_FEATURE_NAMES, availability_mask, flow
 from threatx.features.plane_b.entities import EntityTracker, SourceFeatures, VictimFeatures
 from threatx.features.plane_b.graph import CommunicationGraph
 from threatx.features.plane_c.dns import DnsTracker
+from threatx.features.plane_c.quic import QuicTracker
 from threatx.features.plane_c.tls import TlsTracker
 
 
@@ -66,6 +67,7 @@ class FeatureExtractor:
         )
         self.dns = DnsTracker()
         self.tls = TlsTracker()
+        self.quic = QuicTracker()
         # Protocol metadata arrives on a packet; the flow record that carries it
         # is emitted later, so it is parked against the flow until then.
         self._pending: OrderedDict[str, dict] = OrderedDict()
@@ -82,6 +84,11 @@ class FeatureExtractor:
                 self._park(obs, {**feats, "_qname": query.qname})
         elif obs.payload_kind == "tls":
             result = self.tls.observe(obs)
+            if result is not None:
+                hello, feats = result
+                self._park(obs, feats)
+        elif obs.payload_kind == "quic":
+            result = self.quic.observe(obs)
             if result is not None:
                 hello, feats = result
                 self._park(obs, feats)
@@ -160,9 +167,13 @@ class FeatureExtractor:
             for name, value in parked.items():
                 if name == "_qname":
                     qname = str(value)
-                elif name == "tls_sni":
+                elif name in ("tls_sni", "quic_sni"):
                     sni = str(value)
-                elif name == "tls_ja3_hash":
+                elif name in ("tls_ja3_hash", "quic_ja3_hash"):
+                    # Both are the JA3 construction over a ClientHello; the only
+                    # difference is whether TCP or QUIC carried it. They share
+                    # the row field so a fingerprint seen over both transports
+                    # is one entity downstream rather than two.
                     ja3 = str(value)
                 elif isinstance(value, (int, float)):
                     values[name] = float(value)

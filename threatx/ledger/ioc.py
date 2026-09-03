@@ -23,7 +23,12 @@ from typing import Literal
 from threatx.contracts.enums import ThreatClass
 from threatx.contracts.ledger import IoCCommitment
 
-Kind = Literal["ipv4", "ipv6", "domain", "ja3", "ja4"]
+#: No "ja4". Nothing in the pipeline computes one -- the TLS plane deliberately
+#: publishes its own order-independent fingerprint instead, because the extended
+#: JA4 variants carry their own licence terms (see features/plane_c/tls.py).
+#: A kind the system can never emit is an invitation for another enclave to
+#: publish commitments this one cannot corroborate.
+Kind = Literal["ipv4", "ipv6", "domain", "ja3"]
 
 
 def commit(site_key: bytes, kind: Kind, value: str) -> str:

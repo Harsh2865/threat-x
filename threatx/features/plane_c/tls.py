@@ -104,11 +104,22 @@ def _u16(buf: bytes, off: int) -> int:
 
 def parse_client_hello(payload: bytes) -> ClientHello | None:
     """Parse a ClientHello out of a TLS record. Returns None if it is not one."""
+    if len(payload) < 45 or payload[0] != 0x16:
+        return None
+    return parse_client_hello_handshake(payload[5:])  # drop the record header
+
+
+def parse_client_hello_handshake(payload: bytes) -> ClientHello | None:
+    """Parse a ClientHello from bare handshake bytes, with no record framing.
+
+    QUIC carries the handshake in CRYPTO frames and has no TLS record layer at
+    all (RFC 9001 s4), so the record-based entry point above cannot reach it.
+    Both paths end up here, which is the point: a ClientHello is the same
+    structure whichever transport carried it, and so is its fingerprint.
+    """
     try:
-        if len(payload) < 45 or payload[0] != 0x16:
-            return None
-        off = 5  # skip record header
-        if payload[off] != 0x01:  # handshake type: client_hello
+        off = 0
+        if len(payload) < 40 or payload[off] != 0x01:  # handshake type: client_hello
             return None
         off += 4  # handshake type + 3-byte length
         version = _u16(payload, off)

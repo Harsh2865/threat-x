@@ -47,6 +47,15 @@ the same host cannot land on opposite sides of a split, because a model that has
 seen a host in training and is then tested on it is being asked an easier
 question than the deployed one.
 
+**The QUIC features are not in this bundle.** `threatx/features/plane_c/quic.py`
+registers eleven `quic_*` features and the bundle predates all of them. Tier-1
+builds its row strictly from the feature list in its own manifest, so the
+classifier never sees them and nothing here is invalidated by their existence.
+They reach the rule tier, the encrypted-session specialist and the dashboard,
+which is where the fingerprint half of encrypted-C2 detection actually lives.
+Folding them into the model needs a retrain with the full cross-corpus
+regression behind it, and that has not been done.
+
 ## Measured performance
 
 Macro F1 **0.9807**, weighted F1 **0.9916** on the held-out test set.

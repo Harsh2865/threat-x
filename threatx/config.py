@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -48,7 +48,17 @@ class CaptureConfig(_Strict):
 
 
 class IngestConfig(_Strict):
-    source: str = "pcap"  # "pcap" | "diode" | "nic" | "ipfix" | "sflow"
+    #: Only the sources that exist. This used to read `str` with a comment
+    #: offering "nic", "ipfix" and "sflow", none of which have a backend: a
+    #: config naming one was accepted at load and then quietly did nothing,
+    #: because nothing reads this field -- the CLI subcommand picks the source.
+    #: Constraining it means a deployment asking for a collector we do not have
+    #: fails at startup with the list of what it can have instead.
+    #:
+    #: Flow-record *fidelity* is a separate axis and is implemented: see
+    #: Fidelity.FLOW_RECORD, which models what an IPFIX/sFlow feed would give a
+    #: detector. What is missing is the collector, not the degradation.
+    source: Literal["pcap", "diode", "live"] = "pcap"
     path: str | None = "data/demo.pcap"
     speed: float = Field(default=1.0, gt=0)
     loop: bool = False

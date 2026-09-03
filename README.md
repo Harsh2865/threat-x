@@ -16,9 +16,11 @@ intelligence.
 > a calibrated gradient-boosted classifier with SHAP evidence, specialist
 > detectors, unsupervised anomaly detection and kill-chain correlation; the signed
 > evidence ledger with cross-enclave indicator sharing; a read-only dashboard; and
-> the throughput and capture-mode measurement harnesses. Validated once against
-> real traffic: CTU-13 scenario 1, below. Not done: the remaining twelve CTU-13
-> scenarios, and the compose topology has not been driven end to end. See
+> the throughput and capture-mode measurement harnesses. Validated against real
+> traffic: **eleven of the thirteen CTU-13 scenarios, seven botnet families,
+> 3,309 detections against 34 false positives**, on a model trained on no real
+> attack data at all -- below. Not done: CTU-13 scenarios 10 and 11, and the
+> compose topology has not been driven end to end. See
 > [`EXECUTION_PLAN_SIH26145.md`](EXECUTION_PLAN_SIH26145.md) and
 > [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
 
@@ -246,7 +248,7 @@ threatx/
   testing/        hand-rolled packet builders for golden fixtures
   config.py       one YAML file, no magic numbers, unknown key = hard error
   features/       plane A per-flow vectors, plane B entity sketches,
-                  plane C protocol metadata (DNS, TLS ClientHello)
+                  plane C protocol metadata (DNS, TLS and QUIC ClientHello)
   detect/         Tier-0 streaming rules and specialists, Tier-1 gradient
                   boosting with tree SHAP, Tier-2 Half-Space Trees, the engine
   fusion/         severity scoring, alert suppression, calibration, and

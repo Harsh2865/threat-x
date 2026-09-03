@@ -601,3 +601,52 @@ def test_a_degraded_floor_below_the_normal_one_would_be_meaningless():
 
     cfg = load_config("config/threatx.yaml")
     assert cfg.detect.degraded_emit_threshold >= cfg.detect.emit_threshold
+
+
+def quic_row(**values) -> FeatureRow:
+    """The same client, speaking HTTP/3 instead of TCP.
+
+    Only the feature prefix changes. A detector reading `tls_` unconditionally
+    scores this against nothing and lets it straight past, which is exactly what
+    happened to every QUIC flow before the QUIC plane existed.
+    """
+    base = {
+        "quic_ja3_rarity": 0.99,
+        "quic_has_grease": 0.0,
+        "quic_cipher_count": 8.0,
+        "quic_has_sni": 1.0,
+    }
+    base.update(values)
+    row = tls_row()
+    row.values = base
+    row.protocol = 17
+    return row
+
+
+def test_encrypted_fires_on_a_check_in_carried_by_quic():
+    """The brief names TLS and QUIC together. A check-in over HTTP/3 has to
+    reach the same verdict as the identical one over TCP, or the transport is
+    an evasion rather than a detail."""
+    rec = make_record([400, -420, 400, -410, 400, -415, 400, -418])
+    hit = EncryptedC2Detector(THRESHOLDS).observe(rec, quic_row())
+    assert hit is not None
+    assert hit.threat_class is ThreatClass.ENCRYPTED_C2
+
+
+def test_quic_evidence_names_the_transport_it_actually_read():
+    """Evidence citing `tls_ja3_rarity` on a UDP flow sends an analyst looking
+    for a TLS session that was never there."""
+    rec = make_record([400, -420, 400, -410, 400, -415, 400, -418])
+    hit = EncryptedC2Detector(THRESHOLDS).observe(rec, quic_row())
+    assert hit is not None
+    named = {e.feature for e in hit.evidence}
+    assert "quic_ja3_rarity" in named
+    assert "tls_ja3_rarity" not in named
+
+
+def test_a_quic_browser_is_still_ignored():
+    """The QUIC path must not be a softer path. GREASE and a common
+    fingerprint mean a browser whichever transport carried the hello."""
+    rec = make_record([400, -14000, -9000, -21000, 300, -30000, -1200, -18000])
+    browser = quic_row(quic_ja3_rarity=0.1, quic_has_grease=1.0, quic_cipher_count=17.0)
+    assert EncryptedC2Detector(THRESHOLDS).observe(rec, browser) is None

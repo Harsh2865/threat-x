@@ -127,7 +127,7 @@ def check(threat_class: ThreatClass, row: FeatureRow, thresholds: dict) -> Verdi
 
     if threat_class is ThreatClass.ENCRYPTED_C2:
         if not row.ja3:
-            return Verdict(False, "no TLS ClientHello was seen")
+            return Verdict(False, "no ClientHello was seen, over TLS or QUIC")
         return Verdict(True)
 
     return Verdict(True)

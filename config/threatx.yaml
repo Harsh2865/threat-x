@@ -15,7 +15,7 @@ capture:
   vantage: "gw-peering-01"
 
 ingest:
-  source: pcap                      # pcap | diode | nic | ipfix | sflow
+  source: pcap                      # pcap | diode | live  (the ones with a backend)
   path: "data/demo.pcap"
   speed: 1.0                        # replay speed factor; 0 < speed
   loop: false

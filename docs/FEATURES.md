@@ -79,6 +79,17 @@
 | `pkts_rev` | A | int | count | all | flow_record | packets in the rev direction |
 | `psh_fwd` | A | int | count | all | flow_record | PSH count, fwd |
 | `psh_rev` | A | int | count | all | flow_record | PSH count, rev |
+| `quic_alpn_count` | C | int | count | all | full_packet | advertised application protocols |
+| `quic_cipher_count` | C | int | count | all | full_packet | offered cipher suites after GREASE removal |
+| `quic_ext_count` | C | int | count | all | full_packet | offered extensions |
+| `quic_group_count` | C | int | count | all | full_packet | offered supported groups |
+| `quic_has_grease` | C | bool | bool | all | full_packet | GREASE present; browsers do this, most malware does not |
+| `quic_has_h3` | C | bool | bool | all | full_packet | HTTP/3 advertised; its absence on UDP/443 is odd |
+| `quic_has_sni` | C | bool | bool | all | full_packet | server name offered |
+| `quic_ja3_rarity` | C | float | ratio | all | full_packet | how rarely this QUIC fingerprint appears |
+| `quic_sni_entropy` | C | float | bits | all | full_packet | entropy of the first SNI label |
+| `quic_sni_is_ip` | C | bool | bool | all | full_packet | SNI is a literal address rather than a name |
+| `quic_sni_len` | C | int | chars | all | full_packet | length of the offered server name |
 | `rst_fwd` | A | int | count | all | flow_record | RST count, fwd |
 | `rst_rev` | A | int | count | all | flow_record | RST count, rev |
 | `small_pkt_frac_fwd` | A | float | ratio | all | sampled_1_in_n | fraction under 100 B, fwd |
