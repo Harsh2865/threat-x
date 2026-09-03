@@ -432,10 +432,16 @@ def detect(
     ledger_client = None
     if ledger:
         from threatx.ledger.client import BatchIndex, LedgerClient
-        from threatx.ledger.node import load_cluster
+        from threatx.ledger.node import LedgerBusy, load_cluster
+
+        try:
+            cluster = load_cluster(keys_dir, genesis_path, ledger_dir)
+        except LedgerBusy as busy:
+            typer.secho(str(busy), fg=typer.colors.RED, err=True)
+            raise typer.Exit(1) from None
 
         ledger_client = LedgerClient(
-            load_cluster(keys_dir, genesis_path, ledger_dir),
+            cluster,
             BatchIndex(ledger_dir / "batches.jsonl"),
             max_alerts=cfg.ledger.block_alerts,
             interval_s=cfg.ledger.block_interval_s,
@@ -489,6 +495,12 @@ def detect(
                     "capture_mode": cfg.capture.mode.value,
                     "degraded": engine.degraded,
                     "chain_head": sink.prev_hash,
+                    # What the console asked for and what became traffic. Without
+                    # these a launch that produced no alert is indistinguishable
+                    # from one whose frames were never generated at all.
+                    "injected": getattr(source, "injected", 0),
+                    "injected_frames": getattr(source, "injected_frames", 0),
+                    "injections_rejected": getattr(source, "rejected", 0),
                     "packets_in": source.stats.packets_in,
                     "bytes_in": source.stats.bytes_in,
                     "packets_per_s": _packet_rate(),
@@ -574,6 +586,12 @@ def detect(
     if ledger_client:
         ledger_client.close()
         out_stats["ledger"] = ledger_client.status()
+        # Give the single-writer lock up so the next run is not refused. A run
+        # killed outright leaves it behind, which is why the claim also checks
+        # whether the recorded process is still alive.
+        from threatx.ledger.node import release_ledger
+
+        release_ledger(ledger_dir)
 
     # Beside the alert log rather than only on stdout: the dashboard reads the
     # run's own account of itself, and a number printed to a terminal that has

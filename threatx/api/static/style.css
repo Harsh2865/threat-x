@@ -141,7 +141,9 @@ a:hover { color: var(--accent-hi); }
 
 /* -- header --------------------------------------------------------------- */
 
-.bar {
+/* The page header. Named apart from .bar, which is a row in a chart -- they
+   collided, and the header's padding and border leaked into every chart row. */
+.topbar {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -234,6 +236,16 @@ main { padding: 24px 32px 40px; }
   margin-bottom: 14px;
 }
 .card h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+
+/* A card that holds several sections needs them to read as sections. The first
+   keeps its place; every one after it gets air and a hairline. */
+.card h2 + .kv, .card h2 + .chart { margin-top: 12px; }
+#entityView h2 {
+  margin: 26px 0 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line-soft);
+}
+#entityView > .incident:first-of-type { margin-top: 26px; }
 .hint { font-size: 13px; color: #a8a8ac; line-height: 1.6; margin: 0 0 8px; }
 .empty { color: var(--ink-faint); font-size: 13px; text-align: center; padding: 22px 0; }
 
@@ -326,7 +338,8 @@ main { padding: 24px 32px 40px; }
 
 .chart { display: flex; flex-direction: column; gap: 12px; }
 .chart .bar { display: flex; align-items: center; gap: 12px; }
-.chart .bar > div:first-child { width: 128px; font-size: 12.5px; color: var(--ink-2); flex: none; }
+.chart .bar > div:first-child { width: 148px; font-size: 12.5px; color: var(--ink-2); flex: none; }
+.chart .bar > div.mono:first-child { font-size: 12px; }
 .chart .track { flex-grow: 1; height: 8px; background: var(--panel-3); border-radius: var(--r-sm); overflow: hidden; }
 .chart .fill { height: 100%; background: var(--accent); border-radius: var(--r-sm); transition: width .35s ease; }
 .chart .fill.rank1 { background: var(--accent); }
@@ -598,14 +611,44 @@ button.ghost { background: transparent; color: var(--ink-dim); }
 .launch-state { font-size: 12px; margin-top: 4px; }
 .launch-state.waiting { color: var(--ink-faint); }
 .launch-state.caught { color: var(--ok); font-weight: 600; }
+/* A miss is information, not an error -- the detector is allowed to miss, and
+   saying so is the point of letting anyone launch traffic at it. */
+.launch-state.missed { color: var(--ink-dim); }
 
 /* -- key/value lists ------------------------------------------------------ */
 
 .kv { display: grid; grid-template-columns: minmax(160px, 260px) 1fr; gap: 10px 24px; font-size: 13px; }
+/* Grouped lists: a hairline and some air, so the sections read as sections
+   rather than as one long column with occasional bold words in it. */
+#healthView .kv + .stage-head {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-soft);
+}
+#healthView .stage-head { color: var(--accent-tile-ink); }
 .kv .k { color: var(--ink-dim); }
 .kv .val { color: var(--ink); word-break: break-all; font-size: 12.5px; }
 .ok { color: var(--ok); }
 .fail { color: var(--sev-critical-ink); }
+
+/* The verification verdict. Green for a chain that holds; red is earned here,
+   because a broken chain of custody is the worst thing this product can say. */
+.verdict {
+  margin-top: 14px;
+  padding: 16px 18px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.verdict.ok { border-color: var(--ok-line); background: var(--ok-bg); }
+.verdict.fail { border-color: var(--sev-critical-line); background: var(--sev-critical-bg); }
+.verdict-head { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+.verdict.ok .verdict-head { color: var(--ok); }
+.verdict.fail .verdict-head { color: var(--sev-critical-ink); }
+.verdict-mark { font-size: 17px; line-height: 1; }
+.verdict-line { font-family: var(--mono); font-size: 12.5px; margin: 10px 0 0; color: var(--ink-2); }
+.verdict-note { font-size: 12.5px; margin: 6px 0 0; color: var(--ink-faint); }
+.verdict .kv { margin-top: 14px; font-size: 12.5px; }
 
 /* -- first-run panel ------------------------------------------------------ */
 

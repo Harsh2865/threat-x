@@ -41,6 +41,12 @@ INJECT_LEAD_S = 0.5
 #: almost always unchanged.
 POLL_EVERY_OBS = 200
 
+#: Ceiling on the observations one request may add. A bulk exfiltration of a
+#: gigabyte is half a million frames; several of those at once buries the
+#: capture underneath them and the stream stops looking live at all. What is
+#: dropped is the tail of one episode, which the detectors do not need.
+MAX_PENDING = 200_000
+
 
 @dataclass
 class InjectionRequest:
@@ -84,6 +90,7 @@ class LiveSource:
     injected: int = 0
     injected_frames: int = 0
     rejected: int = 0
+    truncated: int = 0
     last_injected: str = ""
 
     def __post_init__(self) -> None:
@@ -100,7 +107,17 @@ class LiveSource:
             stats=self.stats,
         )
         self._rng = random.Random(self.seed)
-        self._offset = 0
+        # Start at the end of whatever is already there. These are live
+        # commands, not a log to replay: a run that reads the file from the
+        # beginning re-launches every attack anyone has ever asked for. Twenty-one
+        # stale requests, several of them half-million-frame exfiltrations, were
+        # materialised at once on startup and the run spent its time emitting
+        # that backlog instead of the capture -- 2.1 million packets read and
+        # 123 rules fired.
+        try:
+            self._offset = self.requests_path.stat().st_size
+        except OSError:
+            self._offset = 0
         self._pending: list[Observation] = []
         self._seq = 0
 
@@ -177,6 +194,9 @@ class LiveSource:
             )
             if obs is not None:
                 self._pending.append(obs)
+        if len(self._pending) > MAX_PENDING:
+            del self._pending[MAX_PENDING:]
+            self.truncated += 1
         self._pending.sort(key=lambda o: o.ts_ns)
         self.injected += 1
         self.injected_frames += len(frames)

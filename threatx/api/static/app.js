@@ -58,6 +58,7 @@ document.querySelectorAll(".tab").forEach((tab) => {
     tab.classList.add("active");
     $("#" + tab.dataset.screen).classList.add("active");
     if (tab.dataset.screen === "alerts") loadAlerts();
+    if (tab.dataset.screen === "entities") suggestEntities();
     if (tab.dataset.screen === "incidents") loadIncidents();
     if (tab.dataset.screen === "chain") loadChain();
     if (tab.dataset.screen === "health") loadHealth();
@@ -126,12 +127,7 @@ function renderTiles(s) {
     tiles.push(["Ledger height", fmt(ledger.height), `${fmt(ledger.backlog)} pending`, ""]);
   }
   if (st.implausible_verdicts) {
-    tiles.push([
-      "Vetoed",
-      fmt(st.implausible_verdicts),
-      "evidence did not support the class",
-      "",
-    ]);
+    tiles.push(["Vetoed", fmt(st.implausible_verdicts), "", ""]);
   }
   const box = $("#tiles");
   box.replaceChildren();
@@ -342,14 +338,57 @@ function showEvidence(a) {
   box.append(el("div", null, " "), verify, result);
 }
 
+// The report was dumped field by field, which meant a clean chain displayed a
+// null "broken at" and an empty "reason" -- the two fields that only carry
+// anything when verification fails. Blank rows under a button that just did the
+// most important thing in the product read as a failure to do it. It states a
+// verdict now, and only explains itself when there is something to explain.
 function renderVerify(r) {
-  const box = el("div", "kv");
-  for (const [k, v] of Object.entries(r)) {
+  const box = el("div", "verdict" + (r.ok ? " ok" : " fail"));
+
+  const head = el("div", "verdict-head");
+  head.append(
+    el("span", "verdict-mark", r.ok ? "✓" : "✗"),
+    el("span", null, r.ok ? "Chain verified" : "Chain broken")
+  );
+  box.append(head);
+
+  if (r.ok) {
+    // Recomputed, not looked up: that is the whole claim, so say it.
+    const signers = r.min_signers ? `${fmt(r.min_signers)} signatures on every block` : null;
     box.append(
-      el("div", "k", titleCase(k)),
-      el("div", typeof v === "boolean" ? (v ? "ok" : "fail") : "mono", String(v))
+      el(
+        "p",
+        "verdict-line",
+        [
+          `${fmt(r.blocks)} blocks`,
+          `${fmt(r.alerts_anchored)} alerts anchored`,
+          signers,
+          "no breaks",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      )
     );
+    box.append(
+      el("p", "verdict-note", "Every Merkle root recomputed and every link re-walked just now.")
+    );
+  } else {
+    box.append(
+      el(
+        "p",
+        "verdict-line",
+        r.broken_at === null || r.broken_at === undefined
+          ? r.reason || "verification failed"
+          : `Failed at block ${r.broken_at}: ${r.reason || "no reason given"}`
+      )
+    );
+    box.append(el("p", "verdict-note", `${fmt(r.blocks)} blocks read before the break.`));
   }
+
+  const kv = el("div", "kv");
+  kv.append(el("div", "k", "Head"), el("div", "val", r.head || "—"));
+  box.append(kv);
   return box;
 }
 
@@ -422,6 +461,44 @@ async function refreshLiveIncidents() {
 
 /* -- entities ------------------------------------------------------------ */
 
+// The field used to carry a hardcoded example address from the synthetic demo
+// capture. Pointed at a real corpus it names a host that does not exist, so the
+// first thing anyone tried returned "nothing recorded" -- the tab inviting a
+// question it could not answer. It offers the hosts actually in this run now.
+async function suggestEntities() {
+  const box = $("#entitySuggest");
+  if (!box) return;
+  try {
+    const rows = await api("/api/alerts?limit=400");
+    const counts = new Map();
+    for (const a of rows) {
+      const who = (a.entity || {}).value;
+      if (who) counts.set(who, (counts.get(who) || 0) + 1);
+    }
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+    box.replaceChildren();
+    if (!top.length) {
+      box.append(el("p", "hint", "No hosts have raised an alert yet."));
+      return;
+    }
+    $("#entityInput").placeholder = top[0][0];
+    box.append(el("div", "stage-head", "Busiest hosts in this run"));
+    const row = el("div", "trail");
+    for (const [who, count] of top) {
+      const chip = el("button", "stage");
+      chip.textContent = `${who}  ·  ${count}`;
+      chip.addEventListener("click", () => {
+        $("#entityInput").value = who;
+        loadEntity();
+      });
+      row.append(chip);
+    }
+    box.append(row);
+  } catch {
+    box.replaceChildren();
+  }
+}
+
 async function loadEntity() {
   const ip = $("#entityInput").value.trim();
   const box = $("#entityView");
@@ -430,14 +507,16 @@ async function loadEntity() {
   const v = await api("/api/entities/" + encodeURIComponent(ip));
   box.replaceChildren();
   if (!v.alert_count) {
-    box.append(el("div", "empty", `Nothing recorded for ${ip}.`));
+    box.append(
+      el("div", "empty", `No alerts recorded for ${ip} in this run. Try one of the hosts above.`)
+    );
     return;
   }
   const kv = el("div", "kv");
   kv.append(
-    el("div", "k", "Alerts"), el("div", null, fmt(v.alert_count)),
-    el("div", "k", "First seen"), el("div", "mono", v.first_seen || "—"),
-    el("div", "k", "Last seen"), el("div", "mono", v.last_seen || "—")
+    el("div", "k", "Alerts"), el("div", "val", fmt(v.alert_count)),
+    el("div", "k", "First seen"), el("div", "val", shortTime(v.first_seen)),
+    el("div", "k", "Last seen"), el("div", "val", shortTime(v.last_seen))
   );
   box.append(kv);
   box.append(el("h2", null, "Classes"));
@@ -448,14 +527,25 @@ async function loadEntity() {
   if (v.top_destinations && v.top_destinations.length) {
     box.append(el("h2", null, "Top destinations"));
     const dl = el("div", "chart");
-    for (const [dst, n] of v.top_destinations) {
+    const peak = Math.max(...v.top_destinations.map(([, count]) => count), 1);
+    for (const [dst, count] of v.top_destinations) {
       const row = el("div", "bar");
-      row.append(el("div", "mono", dst), el("div"), el("div", "num", fmt(n)));
+      const track = el("div", "track");
+      const fill = el("div", "fill rank1");
+      fill.style.width = Math.max(2, (count / peak) * 100) + "%";
+      track.append(fill);
+      row.append(el("div", "mono", dst), track, el("div", "num", fmt(count)));
       dl.append(row);
     }
     box.append(dl);
   }
-  (v.incidents || []).forEach((i) => box.append(incidentCard(i)));
+  const incidents = v.incidents || [];
+  if (incidents.length) {
+    // Labelled, so the cards below read as this host's incidents rather than
+    // as a list that started without saying what it was.
+    box.append(el("h2", null, "Incidents"));
+    incidents.forEach((i) => box.append(incidentCard(i)));
+  }
 }
 
 $("#entityGo").addEventListener("click", loadEntity);
@@ -504,46 +594,86 @@ $("#verifyChain").addEventListener("click", async () => {
 
 async function loadHealth() {
   const h = await api("/api/health");
+  const anomaly = h.anomaly || {};
+
+  // Sixteen rows in one flat column is a wall. Grouped, a reader can find the
+  // part they came for: what the tap sees, what the pipeline is doing with it,
+  // what the ledger holds, and how the anomaly tier is faring.
+  const groups = [
+    [
+      "Capture",
+      [
+        ["Tap vantage", `${vantage(h.capture_mode)} (${h.capture_mode})`],
+        ["Degraded", String(h.degraded)],
+        ["Packets ingested", fmt(h.packets_in)],
+        [
+          "Packet rate",
+          h.packets_per_s === null || h.packets_per_s === undefined
+            ? "—"
+            : `${fmt(h.packets_per_s)} pkt/s`,
+        ],
+        // Reported rather than swallowed: a throughput figure that hides a
+        // discard rate is worse than a lower honest one.
+        [
+          "Dropped",
+          h.drop_pct === null || h.drop_pct === undefined ? "—" : `${h.drop_pct} %`,
+        ],
+      ],
+    ],
+    [
+      "Detection",
+      [
+        ["Alerts held", fmt(h.alerts)],
+        ["Alerts suppressed", fmt(h.alerts_suppressed)],
+        [
+          "Latency p50 / p95 / p99",
+          `${h.latency_p50_ms ?? "—"} / ${h.latency_p95_ms ?? "—"} / ${h.latency_p99_ms ?? "—"} ms`,
+        ],
+        ["Malformed alert lines", fmt(h.malformed_lines)],
+      ],
+    ],
+    [
+      "Evidence ledger",
+      [
+        ["Chain head", h.chain_head || "—"],
+        // The chain's own lifetime count, which spans previous runs and so is
+        // not the number of alerts this dashboard is holding.
+        ["Record hashes in chain", fmt(h.alerts_anchored)],
+      ],
+    ],
+    [
+      "Anomaly tier",
+      [
+        ["Ready", String(anomaly.ready ?? "—")],
+        ["Baseline population", fmt(anomaly.population)],
+        ["Withheld over budget", fmt(anomaly.withheld_over_budget)],
+        ["Drift events", fmt(anomaly.drift_events)],
+      ],
+    ],
+    ["Dashboard", [["Connected clients", fmt(h.clients)]]],
+  ];
+
   const box = $("#healthView");
   box.replaceChildren();
-  const kv = el("div", "kv");
-  const anomaly = h.anomaly || {};
-  const pairs = [
-    ["Tap vantage", `${vantage(h.capture_mode)} (${h.capture_mode})`],
-    ["Degraded", String(h.degraded)],
-    ["Packets ingested", fmt(h.packets_in)],
-    ["Packet rate", h.packets_per_s === null || h.packets_per_s === undefined ? "—" : `${fmt(h.packets_per_s)} pkt/s`],
-    // Reported rather than swallowed: a throughput figure that hides a discard
-    // rate is worse than a lower honest one.
-    ["Dropped", h.drop_pct === null || h.drop_pct === undefined ? "—" : `${h.drop_pct} %`],
-    ["Alerts held", fmt(h.alerts)],
-    ["Alerts suppressed", fmt(h.alerts_suppressed)],
-    ["Latency p50 / p95 / p99", `${h.latency_p50_ms ?? "—"} / ${h.latency_p95_ms ?? "—"} / ${h.latency_p99_ms ?? "—"} ms`],
-    ["Malformed alert lines", fmt(h.malformed_lines)],
-    ["Dashboard clients", fmt(h.clients)],
-    ["Chain head", h.chain_head || "—"],
-    // The chain's own lifetime count, which spans previous runs and so is not
-    // the number of alerts this dashboard is holding. Labelled for what it is.
-    ["Record hashes in chain", fmt(h.alerts_anchored)],
-    ["Anomaly tier ready", String(anomaly.ready ?? "—")],
-    ["Anomaly baseline population", fmt(anomaly.population)],
-    ["Anomaly withheld over budget", fmt(anomaly.withheld_over_budget)],
-    ["Anomaly drift events", fmt(anomaly.drift_events)],
-  ];
-  for (const [k, v] of pairs) kv.append(el("div", "k", k), el("div", "val", String(v)));
-  box.append(kv);
+  for (const [title, rows] of groups) {
+    box.append(el("div", "stage-head", title));
+    const kv = el("div", "kv");
+    for (const [k, v] of rows) kv.append(el("div", "k", k), el("div", "val", String(v)));
+    box.append(kv);
+  }
 
   const disabled = h.disabled_detectors || {};
-  box.append(el("h2", null, "Detectors stood down"));
+  const list = el("div", "kv");
   if (!Object.keys(disabled).length) {
-    box.append(el("div", "empty", "All detectors enabled for this capture mode and fidelity."));
+    // Nothing standing down is the good state, so it reads as a value rather
+    // than as an absence under a bare heading.
+    list.append(el("div", "k", "Standing down"), el("div", "val ok", "none — all detectors active"));
   } else {
-    const list = el("div", "kv");
     for (const [name, reason] of Object.entries(disabled)) {
-      list.append(el("div", "k", name), el("div", null, reason));
+      list.append(el("div", "k", titleCase(name)), el("div", "val", reason));
     }
-    box.append(list);
   }
+  $("#detectorsView").replaceChildren(list);
 }
 
 /* -- live stream --------------------------------------------------------- */
@@ -591,7 +721,36 @@ function connect() {
 // packets the line is flat at zero and the pill says idle, which is the honest
 // thing to show rather than a decorative wave.
 const TRAFFIC_POINTS = 60;
-const rates = [];
+
+// A reload emptied the trace and left a stub in the corner for a full minute
+// while the window refilled. These are real measurements, so keeping them
+// across a reload is memory rather than invention -- but only briefly: a
+// window reopened later must not draw a line out of an hour-old run.
+const TRAFFIC_KEY = "threatx.rates";
+const TRAFFIC_MAX_AGE_MS = 120000;
+
+function restoreRates() {
+  try {
+    const raw = sessionStorage.getItem(TRAFFIC_KEY);
+    if (!raw) return [];
+    const saved = JSON.parse(raw);
+    if (!saved || !Array.isArray(saved.rates)) return [];
+    if (Date.now() - (saved.at || 0) > TRAFFIC_MAX_AGE_MS) return [];
+    return saved.rates.filter((r) => typeof r === "number").slice(-TRAFFIC_POINTS);
+  } catch {
+    return []; // private window, or storage blocked
+  }
+}
+
+function rememberRates() {
+  try {
+    sessionStorage.setItem(TRAFFIC_KEY, JSON.stringify({ at: Date.now(), rates }));
+  } catch {
+    /* nothing to do; the trace simply rebuilds next time */
+  }
+}
+
+const rates = restoreRates();
 let feedRows = [];
 let lastPackets = null;
 let packetsMovedAt = 0;
@@ -682,6 +841,7 @@ async function pollTraffic() {
     if (pps !== null && pps !== undefined) {
       rates.push(Math.max(0, pps));
       while (rates.length > TRAFFIC_POINTS) rates.shift();
+      rememberRates();
       $("#pps").textContent = pps >= 1000 ? (pps / 1000).toFixed(1) + "k" : fmt(Math.round(pps));
     } else {
       $("#pps").textContent = "—";
@@ -821,6 +981,15 @@ function renderFamilies() {
   }
 }
 
+//: How long a launch waits before the console stops calling it pending.
+//:
+//: Ninety seconds was wrong: the flow has to close and the evidence has to
+//: accumulate, and measured on a live run DGA took two minutes and slow HTTP
+//: four. The console was calling those misses while they were still coming,
+//: including on classes that had in fact fired four times. Six minutes, and the
+//: wait is counted on screen so nothing looks stuck while it is working.
+const LAUNCH_VERDICT_MS = 360000;
+
 function renderLaunches() {
   const box = $("#launches");
   box.replaceChildren();
@@ -833,10 +1002,15 @@ function renderLaunches() {
     const head = el("div", "launch-head");
     head.append(el("strong", null, l.label), el("span", "hint", l.at));
     row.append(head);
-    const state = el("div", "launch-state " + (l.caught ? "caught" : "waiting"));
-    state.textContent = l.caught
-      ? `detected — ${l.caught}`
-      : "traffic queued, waiting for the detector";
+    const state = el("div", "launch-state " + (l.caught ? "caught" : l.missed ? "missed" : "waiting"));
+    if (l.caught) {
+      state.textContent = `detected — ${l.caught}`;
+    } else if (l.missed) {
+      state.textContent = l.missReason;
+    } else {
+      const waited = Math.round((Date.now() - l.startedAt) / 1000);
+      state.textContent = `waiting for the detector · ${waited}s`;
+    }
     row.append(state);
     box.append(row);
   }
@@ -849,6 +1023,37 @@ async function loadFamilies() {
   } catch (e) {
     $("#familyList").replaceChildren(el("p", "hint", "Could not load families: " + e.message));
   }
+}
+
+async function settleLaunches() {
+  const pending = launches.filter((l) => !l.caught && !l.missed);
+  if (!pending.length) return;
+  const due = pending.filter((l) => Date.now() - l.startedAt > LAUNCH_VERDICT_MS);
+  if (!due.length) return;
+  try {
+    // One look at what actually landed, rather than trusting that every alert
+    // reached us over the socket.
+    const recent = await api("/api/alerts?limit=400");
+    for (const l of due) {
+      const sameClass = recent.filter((a) => a.threat_class === l.family);
+      const hit = sameClass.find((a) => new Date(a.detected_at).getTime() >= l.startedAt - 5000);
+      if (hit) {
+        l.caught = `${titleCase(hit.threat_class)} on ${(hit.entity || {}).value || "?"}`;
+        continue;
+      }
+      l.missed = true;
+      // Which of the two it was is knowable, so say which. An earlier alert of
+      // the same class means repeat suppression folded this one into it --
+      // correct behaviour, and a different statement from a detector that
+      // looked and found nothing.
+      l.missReason = sameClass.length
+        ? "folded into an earlier alert of this class — repeat suppression"
+        : "not detected — the evidence did not reach a threshold";
+    }
+  } catch {
+    for (const l of due) l.missed = true;
+  }
+  renderLaunches();
 }
 
 async function runAttack() {
@@ -874,7 +1079,10 @@ async function runAttack() {
         family: chosen.name,
         label: `${chosen.label} · ${duration}s`,
         at: clock.format(at),
+        startedAt: at.getTime(),
         caught: null,
+        missed: false,
+        missReason: "",
       });
       launches = launches.slice(0, 8);
       renderLaunches();
@@ -944,6 +1152,10 @@ function showWelcome() {
   renderFeed();
   pollTraffic();
   setInterval(pollTraffic, 1000);
+  setInterval(settleLaunches, 5000);
+  setInterval(() => {
+    if (launches.some((l) => !l.caught && !l.missed)) renderLaunches();
+  }, 1000);
   setInterval(() => {
     $("#clock").textContent = clock.format(new Date());
   }, 1000);

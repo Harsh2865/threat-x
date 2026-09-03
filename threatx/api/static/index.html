@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="bar">
+<header class="topbar">
   <div class="brand">
     <div class="name">Threat&#8209;X<span class="mark" aria-hidden="true"></span></div>
     <div class="sub">unidirectional traffic monitor</div>
@@ -150,8 +150,14 @@
 
   <section id="entities" class="screen">
     <div class="card">
-      <label>Host <input id="entityInput" placeholder="10.4.19.32" spellcheck="false"></label>
-      <button id="entityGo">Look up</button>
+      <h2>Look up a host</h2>
+      <p class="hint">Everything known about one address: the alerts raised against
+      it, what classes they were, and the incidents they group into.</p>
+      <div class="filters">
+        <label>Host <input id="entityInput" spellcheck="false"></label>
+        <button id="entityGo" class="primary">Look up</button>
+      </div>
+      <div id="entitySuggest"></div>
       <div id="entityView"></div>
     </div>
   </section>
@@ -174,6 +180,13 @@
     <div class="card">
       <h2>Pipeline health</h2>
       <div id="healthView"></div>
+    </div>
+    <div class="card">
+      <h2>Detectors stood down</h2>
+      <p class="hint">A detector that cannot work at the current vantage disables itself
+      and says so here, rather than emitting confident guesses from evidence it cannot
+      see.</p>
+      <div id="detectorsView"></div>
     </div>
   </section>
 </main>

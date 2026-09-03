@@ -233,6 +233,71 @@ def new_cluster(
     return genesis, keys, build_cluster(genesis, keys, chain_dir)
 
 
+#: Written into a ledger directory while a run is committing to it. A chain is
+#: a single sequence and cannot have two authors: two runs against one directory
+#: interleave their heights and the result fails verification, which is the one
+#: claim this whole component exists to support. Measured on a ledger that had
+#: been written by two overlapping runs -- 348 discontinuities, heights reading
+#: 601, 594, 602, 595. Nothing warned; it simply stopped verifying.
+LOCK_NAME = ".writer.lock"
+
+
+class LedgerBusy(RuntimeError):
+    """Another run is already committing to this ledger."""
+
+
+def _claim(directory: Path) -> None:
+    """Take the single-writer lock, or explain who has it."""
+    import os
+
+    lock = directory / LOCK_NAME
+    if lock.exists():
+        try:
+            holder = lock.read_text(encoding="utf-8").strip()
+        except OSError:
+            holder = "unknown"
+        pid = holder.split()[0] if holder else ""
+        # A lock left by a run that has since died must not block the next one.
+        if pid.isdigit() and not _alive(int(pid)):
+            lock.unlink(missing_ok=True)
+        else:
+            raise LedgerBusy(
+                f"{directory} is already being committed to by process {pid or holder}. "
+                "Two runs writing one chain interleave their block heights and the "
+                "result stops verifying. Stop that run, or give this one its own "
+                "--ledger-dir."
+            )
+    lock.write_text(str(os.getpid()), encoding="utf-8")
+
+
+def _alive(pid: int) -> bool:
+    """Whether a process id is still running, without signalling it."""
+    import os
+
+    if pid == os.getpid():
+        return True
+    try:
+        if os.name == "nt":
+            import subprocess
+
+            out = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout
+            return str(pid) in out
+        os.kill(pid, 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def release_ledger(ledger_dir: str | Path) -> None:
+    """Give the lock up. Safe to call when it was never held."""
+    (Path(ledger_dir) / LOCK_NAME).unlink(missing_ok=True)
+
+
 def load_cluster(
     keys_dir: str | Path, genesis_path: str | Path, ledger_dir: str | Path
 ) -> LedgerCluster:
@@ -246,6 +311,8 @@ def load_cluster(
     """
     genesis = Genesis.read(genesis_path)
     directory = Path(ledger_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    _claim(directory)
     nodes = []
     for position, node_id in enumerate(genesis.order):
         key = NodeKey.load(Path(keys_dir) / f"{node_id}.key.json", node_id)

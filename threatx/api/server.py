@@ -12,18 +12,42 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import mimetypes
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from threatx.api.families import ATTACK_FAMILIES
 from threatx.api.store import AlertStore
 
 STATIC = Path(__file__).parent / "static"
+
+# Windows has no registry entry for woff2, so the static handler serves the
+# vendored faces as application/octet-stream. Browsers accept that, but a
+# stricter client or a proxy in front need not, and the correct type costs one
+# line.
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("font/woff", ".woff")
 PUSH_HZ = 10.0
+
+
+class _FreshStatic(StaticFiles):
+    """Static files that always revalidate.
+
+    The dashboard is served from disk and edited while it is running. A browser
+    holding a stale app.js shows the previous build after a reload, which reads
+    as a change that did not take rather than a cache that did -- it cost half
+    an hour once. These files are local and tiny, so revalidating every request
+    costs nothing worth keeping.
+    """
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Any:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 class Hub:
@@ -127,6 +151,9 @@ def create_app(
             "latency_p99_ms": s.get("latency_p99_ms"),
             "latency_last_ms": s.get("latency_last_ms"),
             "latency_samples": s.get("latency_samples"),
+            "injected": s.get("injected"),
+            "injected_frames": s.get("injected_frames"),
+            "injections_rejected": s.get("injections_rejected"),
             "packets_in": s.get("packets_in"),
             "packets_per_s": s.get("packets_per_s"),
             "drop_pct": s.get("drop_pct"),
@@ -286,11 +313,26 @@ def create_app(
     # -- static -------------------------------------------------------------
 
     @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(STATIC / "index.html")
+    def index() -> HTMLResponse:
+        """The page, with its assets stamped by their own modification time.
+
+        Cache-Control: no-cache asks a browser to revalidate, and a browser is
+        entitled to keep using what it has. That is how an edited app.js kept
+        running the previous build after a reload -- the server was serving the
+        new file and the page was still executing the old one. A version that
+        changes when the file changes removes the question.
+        """
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        for asset in ("app.js", "style.css"):
+            path = STATIC / asset
+            if not path.exists():
+                continue
+            stamp = int(path.stat().st_mtime)
+            html = html.replace(f"/static/{asset}", f"/static/{asset}?v={stamp}")
+        return HTMLResponse(html)
 
     if STATIC.exists():
-        app.mount("/static", StaticFiles(directory=STATIC), name="static")
+        app.mount("/static", _FreshStatic(directory=STATIC), name="static")
 
     @app.exception_handler(404)
     async def not_found(_request, exc) -> JSONResponse:

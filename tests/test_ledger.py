@@ -462,3 +462,54 @@ def test_swapping_a_digest_in_the_batch_breaks_inclusion(tmp_path):
     report = verify_alert("cc" * 32, cluster.nodes[0].chain.path, index.path, genesis)
     assert not report.ok
     assert "Merkle root" in report.reason or "merkle" in report.reason.lower()
+
+
+def test_two_runs_cannot_write_one_chain(tmp_path):
+    """A chain is a single sequence and cannot have two authors.
+
+    Two detection runs pointed at one ledger directory interleave their block
+    heights, and the result fails verification -- which is the single claim the
+    whole component exists to support. Observed on a ledger written by two
+    overlapping runs: 348 discontinuities, heights reading 601, 594, 602, 595.
+    Nothing warned at the time; it simply stopped verifying.
+    """
+    import os
+
+    import pytest
+
+    from threatx.ledger.node import LOCK_NAME, LedgerBusy, _claim, release_ledger
+
+    ledger = tmp_path / "ledger"
+    ledger.mkdir()
+
+    _claim(ledger)
+    assert (ledger / LOCK_NAME).exists()
+
+    # A second run, while the first still holds it.
+    (ledger / LOCK_NAME).write_text(f"{os.getpid()} holder", encoding="utf-8")
+    with pytest.raises(LedgerBusy):
+        _claim(ledger)
+
+    release_ledger(ledger)
+    assert not (ledger / LOCK_NAME).exists()
+
+
+def test_a_lock_left_by_a_dead_run_does_not_block_the_next(tmp_path):
+    """A run killed with Ctrl-C or the task manager leaves its lock behind. The
+    next run must not be refused for ever because of it."""
+    from threatx.ledger.node import LOCK_NAME, _claim, release_ledger
+
+    ledger = tmp_path / "ledger"
+    ledger.mkdir()
+    # A pid that is not running.
+    (ledger / LOCK_NAME).write_text("999999 a run that died", encoding="utf-8")
+
+    _claim(ledger)  # must not raise
+    assert (ledger / LOCK_NAME).exists()
+    release_ledger(ledger)
+
+
+def test_releasing_a_lock_never_held_is_harmless(tmp_path):
+    from threatx.ledger.node import release_ledger
+
+    release_ledger(tmp_path)  # must not raise
