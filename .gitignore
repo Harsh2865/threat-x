@@ -17,6 +17,13 @@ CLAUDE.md
 .vscode/
 .idea/
 
+# Repository-local planning and editor/OS temporary files
+/EXECUTION_PLAN_SIH26145.md
+~$*.docx
+*.swp
+.DS_Store
+Thumbs.db
+
 # Generated artefacts. Anchored with a leading slash: an unanchored `ledger/`
 # matches any directory of that name at any depth, so it silently swallowed new
 # source files under threatx/ledger/ -- they never appeared in git status and
