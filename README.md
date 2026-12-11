@@ -1,33 +1,37 @@
 # Threat-X
 
-Threat-X is a self-hosted network threat detection service for security operations teams monitoring a gateway through a passive tap or data diode. It turns a copy of IP traffic into alerts that identify the affected host, explain what triggered detection, and link related activity into an incident. Detection runs locally and requires no cloud account or endpoint agent.
+Threat-X is a self-hosted service that helps security teams spot suspicious activity from a copy of network traffic. It identifies the host involved, explains which behaviour triggered an alert, and groups related alerts into incidents that an analyst can investigate.
 
-Built for Smart India Hackathon problem statement **26145**, *AI-based detection of cyber threats in unidirectional IP traffic*, from the National Technical Research Organisation (NTRO).
+## The monitoring problem
 
-## What a security team gets
+Consider a factory where some machines must run continuously. The security team can observe traffic at the factory gateway, but the monitoring system cannot connect back to the machines to ask what they are doing. Much of their traffic is encrypted. Even when something looks unusual, a legitimate backup can resemble data theft, and routine equipment checks can look like a device repeatedly calling a remote controller.
 
-| Analyst question | What Threat-X provides |
+Threat-X uses what the gateway can actually see. A passive tap copies packets to the monitor. A data diode can enforce one-way delivery of that copy. From it, the service measures who contacted whom, how often, how much data moved, and which protocol details were visible. It can raise an alert without installing an agent on each device or decrypting application content.
+
+## From traffic to an incident
+
+1. **Observe the connection.** The monitor groups packets into flows. A flow describes a conversation between two endpoints over time. Long connections produce updates while they are still active, so the service can detect a change before a transfer ends.
+2. **Recognise patterns.** Rules identify patterns such as a burst of connections to many ports. A local LightGBM model scores combinations of signals, including timing, volume and peer activity. Specialist detectors examine signals such as repeated check-ins and unusual DNS queries. An anomaly detector can flag unfamiliar behaviour for review.
+3. **Give the analyst context.** Threat-X suppresses repeated alerts and links related activity involving the same host. The dashboard shows the suspected threat, its severity, the available evidence, and the capture conditions. Model-generated alerts include the features that influenced the score.
+4. **Preserve the record.** Alerts are linked by hashes. A signed ledger records batches of alert hashes alongside references to the model and policy used. An investigator can later check whether an alert still matches the signed record. Deciding whether the activity was malicious remains an analyst’s judgment.
+
+**An example investigation.** In the included scenario, a host first scans the network, then repeatedly contacts an external destination, and later shows signs of an unusual outbound transfer. The dashboard links these observations into one incident. An analyst can open the individual alerts, examine the evidence for each stage, and decide whether the host warrants investigation.
+
+## What the sensor can see
+
+| Activity | Evidence available at the gateway |
 | --- | --- |
-| Which host needs attention? | Alerts identify suspected scans, floods, command-and-control activity, DNS abuse, and data exfiltration. Severity accounts for confidence, impact, and asset criticality. |
-| Why did the service flag it? | Rule evidence and model feature contributions explain individual verdicts. Alerts carry capture context so analysts can judge how much of the conversation was visible. |
-| Are these alerts related? | Incident correlation groups activity on a host over time. In the bundled demo, an analyst can follow one host from reconnaissance through command and control to suspected exfiltration. |
-| Can I verify the evidence later? | The verifier checks the alert hash chain, Merkle commitments, and authority signatures. An analyst can check an individual alert against its block from the dashboard. |
+| Reconnaissance | One host contacting many destinations or ports over a short or extended period |
+| Denial of service | Traffic from many sources converging on a victim, or sustained connections concentrated on one service |
+| Command and control | Recurring contacts with an external destination, sometimes accompanied by unusual handshake metadata |
+| DNS abuse | Repeated unusual domain lookups or long, changing subdomains under a common parent |
+| Possible data exfiltration | Outbound volume that departs from a host’s baseline, interpreted alongside its flow behaviour |
 
-## Service architecture
+The direction of the **monitoring link** and the direction of the **copied traffic** are separate. A one-way link can deliver a copy of both sides of a conversation. If the gateway copies only incoming packets, the monitor loses evidence of outbound transfers. Threat-X records the capture mode, limits confidence when visibility is reduced, and reports detectors that lack the inputs they need.
 
-```text
-Passive traffic copy → Monitoring enclave → Alert and incident files → SOC dashboard / read-only API
-                              │                      │
-                     Local detection models          └→ Signed evidence ledger → Verification
-```
+## Run a local evaluation
 
-The enclave builds short flow records and combines packet timing, host behaviour, and limited DNS and handshake metadata. Streaming rules, a LightGBM classifier, specialist detectors, and an anomaly detector contribute findings. The service suppresses repeated alerts and groups related findings before the analyst reviews them. The dashboard reads the output files independently of the detector.
-
-A **one-way feed** describes how traffic reaches the enclave. The copy itself may contain both directions of a conversation, ingress only, or egress only. This matters when interpreting silence. In the demo, an ingress-only view misses outbound beaconing and exfiltration. Threat-X reports reduced visibility and applies confidence limits. Its role is passive observation, with response decisions left to the security team.
-
-## Try the service locally
-
-From the repository root on Windows, use Python 3.11 or later and PowerShell. On a fresh checkout, these commands install the demo dependencies, generate a labelled capture and local signing keys, run detection, verify the ledger, and start the dashboard.
+On Windows, start in the repository root with Python 3.11 or later and PowerShell. The bundled scenario generates labelled sample traffic locally. The script creates demo signing keys, runs detection, verifies the evidence, and starts the dashboard.
 
 ```powershell
 python -m venv .venv
@@ -35,33 +39,21 @@ python -m venv .venv
 powershell -ExecutionPolicy Bypass -File .\scripts\demo.ps1
 ```
 
-Open [the local dashboard](http://127.0.0.1:8080), inspect a correlated incident, then open a contributing alert to review its evidence. To run through verification and exit before starting the dashboard, pass `-NoServe` to the script.
+Open the [local dashboard](http://127.0.0.1:8080). Start with an incident and follow it to a contributing alert. The alert log is written to `alerts/demo.jsonl` and the correlated incidents to `alerts/demo.incidents.jsonl`. The dashboard reads these files independently of the detector. Its read-only API exposes findings at `GET /api/alerts`, incidents at `GET /api/incidents`, and run health at `GET /api/health`.
 
-| Read-only endpoint | Use |
+## Measured performance and limits
+
+| Evaluation | Observed result |
 | --- | --- |
-| `GET /api/health` | Inspect run health and detection coverage |
-| `GET /api/alerts` | Read individual findings |
-| `GET /api/incidents` | Review correlated activity |
-| `GET /api/alerts/{alert_id}/verify` | Check an alert's inclusion in the ledger |
+| Historical botnet traffic | The service found **23 of 29 labelled infected hosts** across 11 CTU-13 scenarios covering seven families. The classifier had been trained on synthetic traffic. |
+| Ordinary browsing | One clean workstation produced **5 false alerts in 10 minutes**. Reducing that burden is an open deployment requirement. |
+| Sustained detection | On a 16-logical-core machine, paced replay of benign traffic reached **5,992 packets/s (about 43 Mbps)** at a mean packet size of 895 bytes before replay lag grew. Live throughput depends on the traffic mix and hardware. |
 
-## Evaluation and deployment scope
+## Technical reference
 
-Threat-X is a prototype with measurements from replay and labelled captures. Three results describe its current operating envelope.
+The service runs locally in Python. LightGBM and River support detection, FastAPI serves the dashboard and API, and the ledger uses SHA-256 and Ed25519 signatures. The trained model ships with the repository.
 
-| Measurement | Repository-reported result |
-| --- | --- |
-| Detection on historical botnet traffic | **23 of 29 labelled hosts found** across 11 CTU-13 scenarios and seven botnet families. The classifier was trained on synthetic traffic. |
-| Alert burden on ordinary browsing | **5 alerts in 10 minutes** on one clean workstation capture. Longer clean-network runs are needed to establish an operational false-positive rate. |
-| Sustained full detection | **5,992 packets/s**, about **43 Mbps**, on paced benign replay with 895-byte mean packets and 16 logical cores. The benchmark identifies where replay lag starts growing. |
-
-The integrity checks establish whether recorded evidence was altered. Analysts still need to assess the verdict and the trustworthiness of the traffic source. Deployment on a protected network also requires a properly isolated capture path. The simulated diode demonstrates the workflow in software.
-
-## Technology and documentation
-
-The detection service uses Python, LightGBM and River. FastAPI serves the read-only API and local HTML/CSS/JavaScript dashboard. The evidence layer uses SHA-256, Merkle trees and Ed25519 signatures. The included trained model supports offline inference.
-
-- [Architecture and capture modes](docs/ARCHITECTURE.md)
-- [One-way monitoring and payload controls](docs/NO_RETURN_PATH.md)
+- [System architecture and capture modes](docs/ARCHITECTURE.md)
+- [Monitoring boundaries and payload handling](docs/NO_RETURN_PATH.md)
 - [Evidence ledger and verification](docs/LEDGER.md)
-- [Evaluation results](docs/EVALUATION.md), [model card](docs/MODEL_CARD.md), and [known limitations](docs/LIMITATIONS.md)
-- [Project report and contributor handover](PROJECT_REPORT.md)
+- [Evaluation methodology](docs/EVALUATION.md), [model card](docs/MODEL_CARD.md), and [known limitations](docs/LIMITATIONS.md)

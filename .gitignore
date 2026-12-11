@@ -19,6 +19,12 @@ CLAUDE.md
 
 # Repository-local planning and editor/OS temporary files
 /EXECUTION_PLAN_SIH26145.md
+/DEMO_COMMANDS.md
+/docs/DEMO_SCRIPT.md
+/PROJECT_REPORT.md
+/Threat-X_Demo_Script.docx
+/Threat-X_Project_Brief.docx
+/Threat-X_Technical_Handover.docx
 ~$*.docx
 *.swp
 .DS_Store
